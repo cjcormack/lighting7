@@ -788,6 +788,7 @@ private val showCueSchema = objectSchema {
     prop("notes", "string", "The designer's note for the cue: what it looks like, what it's called on, anything the operator needs. This is where lighting notes go when there is no look to layer yet.")
     prop("fadeSeconds", "number", "Crossfade time in seconds. Omit for a snap.")
     prop("fadeCurve", "string", "LINEAR (default), SINE_IN_OUT, CUBIC_IN_OUT, … — an EasingCurve name.")
+    arrayProp("transition", transitionLaneSchema, "The parts of the change timed apart from the fade — the same shape as create_cue's transition. $TRANSITION_NOTE")
     prop("followSeconds", "number", "Auto-follow: the stack fires the next cue this many seconds after this one fires.")
     prop("marker", "boolean", "A section divider ('Act 1', 'Interval') rather than a cue: name is its label; GO skips it.")
     arrayProp("layers", cueLayerSchema, "Looks or palettes this cue applies, with a palette's targets — the same shape as create_cue's layers.")

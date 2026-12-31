@@ -165,8 +165,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
 | 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
 | 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | [#658](https://github.com/cjcormack/lighting7/pull/658) | 8f7a7270 |
-| 7 | FX in and FX out | in review | `t3/cue-transitions-session-7-fx-in-and-fx` | | |
-| 8 | Shapes, copying and Claude's tools | planned | | | |
+| 7 | FX in and FX out | in review | `t3/cue-transitions-session-7-fx-in-and-fx` | [#659](https://github.com/cjcormack/lighting7/pull/659) | 16a3b6b4 |
+| 8 | Shapes, copying and Claude's tools | in review | `t3/cue-transitions-session-8-shapes-copying` | | |
 | 9 | Scrub and Play on the rig | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -391,6 +391,10 @@ those steps the lanes' times.
   and `mcp.*` for both tools, their refusals and the read.
 - **Docs:** `docs/mcp-engineering.md`, `docs/api-reference.md`, `frontend/docs/ui-show.md`.
 - **Checks:** `routes.*`, `ai.*`, `mcp.*`, `history.*`; `npm run check:quick`.
+- **Corrected in the building:** `create_cue_stack` makes an empty stack, so `create_cue` and `build_cue_stack`'s cue rows take
+  `transition` instead. `set_cue_transition` shares the ops' rules (`CueTiming`) but not `timeline/edit` itself, which is held to one
+  stack. A copy can change a cue's curve alone, so a batch's `before` and `restore` carry `fadeCurve`. On a snap cue a shape is
+  worked out over 5 s and gives every lane a time.
 
 ### Session 9 — Scrub and Play on the rig
 

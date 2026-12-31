@@ -192,7 +192,8 @@ A record's own name is its `name`, else its `title` (a bookmark's), `label`, `ke
 
 A `timeline/edit` that changes one cue's transition and nothing else names its own entry by what it did
 (`routes/transitionEditLabel.kt`): *Q13: Colour starts at 1.5s*, *Q13: Intensity up · Front runs from 2s to 5s*,
-*Q13: Beam uses the cue's*, *Q13: 3 lanes changed*, *Q13: Stretched to 8s*. Arrow taps close together are one gesture,
+*Q13: Beam uses the cue's*, *Q13: 3 lanes changed*, *Q13: Stretched to 8s*, *Q13: Colour last*. A copy is named too, however many cues it changes:
+*Copied timing from Q13 to 4 cues*. Arrow taps close together are one gesture,
 so one entry, under the last one's name.
 
 ### Untracked writes (D14)

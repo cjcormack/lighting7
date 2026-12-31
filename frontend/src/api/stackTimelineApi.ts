@@ -124,6 +124,8 @@ export interface TimelineCueSnapshot {
   transition?: Record<string, unknown>[]
   /** The cue's fade, null for a snap; absent from an older desk. */
   fadeDurationMs?: number | null
+  /** Absent from an older desk. */
+  fadeCurve?: string
 }
 
 /** A rig cell as a state copy names it: a cue, and the fixture, head or group (lighting7 timeline-rig plan §3.3). */
@@ -193,15 +195,21 @@ export type TimelineEditOp =
 /** A lane and the fields of it to write, null to clear one. */
 export type TransitionLaneEdit = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt' | 'perHeadMs' | 'order' | 'colourPath'> & { kind: TransitionKind; target?: CueTarget }
 
+/** A ready-made set of lanes, which the desk works out over the cue's fade. */
+export type TransitionShape = 'LEAD_WITH_POSITION' | 'OUT_THEN_IN' | 'COLOUR_LAST' | 'ROLL_ACROSS_HEADS'
+
 /**
- * An edit of a cue's transition, which the Transition tab makes and the Timeline never does. A lane of `transitionSet` is
+ * An edit of cues' transitions, which no cell of the Timeline makes. A lane of `transitionSet` is
  * written field by field, null clearing one. `transitionStretch` scales every lane and the fade so that going from
- * [fromEntryId], else the entry above, takes [toMs].
+ * [fromEntryId], else the entry above, takes [toMs]. `transitionShape` puts a shape's lanes in place of the cue's, and
+ * `transitionCopy` gives any cues of the project one's lanes, fade and curve.
  */
 export type TransitionEditOp =
   | { op: 'transitionSet'; cueId: number; lanes: TransitionLaneEdit[]; entryId?: number; fromEntryId?: number | null }
   | { op: 'transitionClear'; cueId: number; kind?: TransitionKind; target?: CueTarget; entryId?: number; fromEntryId?: number | null }
   | { op: 'transitionStretch'; cueId: number; toMs: number; entryId?: number; fromEntryId?: number | null }
+  | { op: 'transitionShape'; cueId: number; shape: TransitionShape; entryId?: number; fromEntryId?: number | null }
+  | { op: 'transitionCopy'; fromCueId: number; cueIds: number[] }
 
 /** What one `stateCopy` did, for its toast. */
 export interface TimelineStateOutcome {

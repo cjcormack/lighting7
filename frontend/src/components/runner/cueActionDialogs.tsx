@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { RecordSheet } from '@/components/programmer/RecordSheet'
+import { CopyTimingSheet, type CopyTimingTarget } from '@/components/cues/CopyTimingSheet'
 import { CueDeleteDialog, type CueToDelete } from '@/components/cues/CueDeleteDialog'
 import { UpdateStageDialog, type UpdateStageTarget } from '@/components/cues/UpdateStageDialog'
 import { UnlockShowDialog } from './UnlockShowDialog'
@@ -8,8 +9,8 @@ import { CueActionDialogsContext, useSharedCueActionDialogs, type CueActionDialo
 export type { CueActionDialogOpeners } from './cueActionDialogsContext'
 
 /**
- * The cue action set's dialogs — the Record sheet, the delete confirm, *Update stage*'s confirm and
- * the unlock question — held **above the views**, so a host that unmounts cannot take one away
+ * The cue action set's dialogs — the Record sheet, the delete confirm, *Update stage*'s confirm,
+ * *Copy timing to…* and the unlock question — held **above the views**, so a host that unmounts cannot take one away
  * mid-gesture.
  *
  * The host is what goes: a card open only because it is live collapses on a GO from MIDI or another
@@ -23,12 +24,13 @@ interface CueActionDialogState {
   /** Kept with null cues once closed, so the confirm stays mounted and animates shut. */
   remove: { projectId: number; cues: CueToDelete[] | null } | null
   updateStage: UpdateStageTarget | null
+  copyTiming: CopyTimingTarget | null
   unlock: (() => void) | null
 }
 
 const noop = () => {}
 
-const CLOSED: CueActionDialogState = { record: null, remove: null, updateStage: null, unlock: null }
+const CLOSED: CueActionDialogState = { record: null, remove: null, updateStage: null, copyTiming: null, unlock: null }
 
 function useDialogState(): [CueActionDialogState, CueActionDialogOpeners, (next: Partial<CueActionDialogState>) => void] {
   const [state, setState] = useState<CueActionDialogState>(CLOSED)
@@ -38,6 +40,7 @@ function useDialogState(): [CueActionDialogState, CueActionDialogOpeners, (next:
       openRecord: (projectId, cueId, name) => patch({ record: { projectId, cueId, name } }),
       openDelete: (projectId, cues) => patch({ remove: { projectId, cues } }),
       openUpdateStage: (target) => patch({ updateStage: target }),
+      openCopyTiming: (target) => patch({ copyTiming: target }),
       // A function in state is read as an updater, so it is wrapped once more.
       openUnlock: (onUnlock) => setState((s) => ({ ...s, unlock: onUnlock })),
     }),
@@ -74,6 +77,7 @@ function CueActionDialogsView({
       {state.updateStage != null && (
         <UpdateStageDialog target={state.updateStage} onClose={() => patch({ updateStage: null })} />
       )}
+      {state.copyTiming != null && <CopyTimingSheet target={state.copyTiming} onClose={() => patch({ copyTiming: null })} />}
       <UnlockShowDialog
         open={state.unlock != null}
         onOpenChange={(open) => !open && patch({ unlock: null })}

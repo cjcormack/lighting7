@@ -36,6 +36,7 @@ import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
+import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TargetRef
@@ -58,20 +59,26 @@ import kotlin.math.roundToInt
 internal fun Route.routeApiRestCueStackTransition(state: State) {
     get<CueStackTransitionResource> { resource ->
         withProject(state, resource.parent.parent.projectId) { project ->
-            val show = state.show
-            val read = transaction(state.database) {
-                val stack = stackOf(project, resource.parent.stackId) ?: return@transaction null
-                val entries = entriesOf(stack).filter { !it.isMarker && it.cueId != null }
-                val to = entries.firstOrNull { it.id.value == resource.entryId } ?: return@transaction null
-                val ordered = entries.map { CueEntryRef(it.id.value, it.cueId!!) }
-                val fromId = resource.fromEntryId ?: entryAbove(ordered, entries.indexOf(to), stack.loop)?.entryId
-                val from = fromId?.let { id -> entries.firstOrNull { it.id.value == id } ?: return@transaction null }
-                TransitionReader(state, show.takeIf { it.project.id == project.id }, stack, entries, from, to).read()
-            }
+            val read = transaction(state.database) { cueTransitionOf(state, project, resource.parent.stackId, resource.entryId, resource.fromEntryId) }
             if (read == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue stack or entry not found"))
             else call.respond(read)
         }
     }
+}
+
+/**
+ * What a GO to [entryId] of [stackId] does, from [fromEntryId], else from the entry above it; null where the
+ * stack lacks either. Must run inside a transaction.
+ */
+internal fun cueTransitionOf(state: State, project: DaoProject, stackId: Int, entryId: Int, fromEntryId: Int?): CueTransitionDto? {
+    val show = state.show
+    val stack = stackOf(project, stackId) ?: return null
+    val entries = entriesOf(stack).filter { !it.isMarker && it.cueId != null }
+    val to = entries.firstOrNull { it.id.value == entryId } ?: return null
+    val ordered = entries.map { CueEntryRef(it.id.value, it.cueId!!) }
+    val fromId = fromEntryId ?: entryAbove(ordered, entries.indexOf(to), stack.loop)?.entryId
+    val from = fromId?.let { id -> entries.firstOrNull { it.id.value == id } ?: return null }
+    return TransitionReader(state, show.takeIf { it.project.id == project.id }, stack, entries, from, to).read()
 }
 
 /** How many steps a colour's path is sampled in, evenly over the fade's progress. */

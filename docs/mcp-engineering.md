@@ -454,15 +454,29 @@ attribute is refused by name (`COMMAND_NOT_STORABLE`) by every tool that writes 
 the GET route's reading (`toCueDetails`) and answers it in `create_cue`'s shapes: `cue` is
 `create_cue`'s arguments for the same cue — layers with targets, amount, blend and mask, values,
 ad-hoc FX with every dynamic spelled out, scenery by element uuid, events, speed masters, move in dark,
-notes, `fadeSeconds` and `fadeCurve` (which `create_cue` takes for this) — and `entries` lists where it
+notes, `fadeSeconds`, `fadeCurve` and `transition`, the cue's lanes (which `create_cue` takes for this) — and `entries` lists where it
 sits, each stack's entry id, number and follow. A stored value is a resolved literal, so it is answered
 as the grammar that lands it again on the same head (`toolValueOf`): a level or slot as `dmx:`, a
 position as `pos:` about DMX 128, a colour as its hex and emitters, a reference as `pal:{uuid}`.
 An FX's element mode is always named, a stored null as `PER_FIXTURE`, since `create_cue` fills a missing
 one with `WHOLE`; a beat FX on master 1 (a null master) is answered with master 1's uuid when a master is
-tagged for its family, which `create_cue` would otherwise stamp. A step FX's `cycleUnit` is always named, a stored null as `CYCLE`, since `create_cue` starts a step FX naming no cycle at `STEP` and 1. What `create_cue` cannot set (script triggers, transition lanes, a stomp, a disabled layer, a delay, a
+tagged for its family, which `create_cue` would otherwise stamp. A step FX's `cycleUnit` is always named, a stored null as `CYCLE`, since `create_cue` starts a step FX naming no cycle at `STEP` and 1. What `create_cue` cannot set (script triggers, a stomp, a disabled layer, a delay, a
 fade over its 3600 s, a speed master since deleted) is left out and named in `notCarried`. Fed back under a new name, the answer makes a cue that exports the same
 (`McpGetCueTest`).
+
+`get_cue_transition` and `set_cue_transition` (`ai/CueTransitionTools.kt`) read and time how a GO into a cue
+crosses (`docs/cue-stacks-engineering.md`). The read answers the cue's own lanes in the write's shape, its fade
+and curve, and `go`, the desk's transition read (`cueTransitionOf`) from the entry above or `fromEntryId`: how
+long it takes, and for each kind when it runs and what it moves. A cue in no stack answers `go.lengthSeconds`
+alone. The write takes `cueIds`, any cues of the project, and applies in this order: `copyFromCueId` (that cue's
+lanes, fade and curve) or `shape` (`TransitionShape`, in place of every lane), then `clear`, `lanes` (a field given is set, `null` clears it, one
+left out keeps what is stored) and `stretchToSeconds`. Its rules are the Transition tab's (`CueTiming`,
+`models/cueTiming.kt`). One call is one transaction and one History entry of its own, so *change colour last
+through Act 2* is one ⌘Z; anything wrong with any cue refuses the call and names every problem. A lane for a
+group or fixture the rig lacks is stored, as a cue write stores it, and answered in `unknownTargets`. Lanes are
+in seconds here (`startSeconds`, `timeSeconds`, `perHeadSeconds`; `ai/TransitionToolInput.kt`), and `create_cue`
+and each `build_cue_stack` cue take the same list as `transition`. A shared cue's row in `build_cue_stack` is
+refused one, since the cue is timed wherever it is placed.
 
 `get_busk_pads` and `set_busk_pads` (D17, `ai/BuskPadTools.kt`) read and fill the busk view. The read
 is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
@@ -513,7 +527,7 @@ Tools act on the desk's **current** project, except where they take a `projectId
 project than the live one" below). Before the show is warm a call
 answers `isError` with "still starting". `describe_rig`, `get_current_state` and the seven setup
 readers below (`list_projects`, `list_venues`, `list_fixture_types`, `get_patch`, `get_prompt_book`,
-`search_prompt_book`, `get_scene`), `get_cue`, `get_busk_pads`, `list_surfaces`, `get_surface_mapping` and `render_view` carry `readOnlyHint`.
+`search_prompt_book`, `get_scene`), `get_cue`, `get_cue_transition`, `get_busk_pads`, `list_surfaces`, `get_surface_mapping` and `render_view` carry `readOnlyHint`.
 
 ### Show-setup tools
 

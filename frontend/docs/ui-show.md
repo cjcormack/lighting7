@@ -680,7 +680,9 @@ provider (a test drawing the set alone) the set draws them itself.
   multi-select *Delete…* is the same confirm. **⋯** is *Add to stack…*, *Move to stack…* —
   `useMoveCueStackEntryMutation`, the entry moved whole by the desk (Chris's call, 2026-10-16, over
   R1.4's add then remove, which dropped the number, follow and anchor) — and *Copy link*, the
-  card's address with `?entry=`. On the phone's ⋯ menu *Update stage…* follows *Record…* while the
+  card's address with `?entry=`. *Copy timing to…* (`components/cues/CopyTimingSheet.tsx`) gives one cue's lanes, fade and
+  curve to the cues ticked, in any stack, as one change to undo; over several rows the first lends its timing and the rest
+  start ticked. On the phone's ⋯ menu *Update stage…* follows *Record…* while the
   one cue is edited since GO (§The cue editor).
 - **Locked, only Blind edit works** (D8, §4.6): every other action — *Copy link* included, the
   plan's rule — opens `UnlockShowDialog` (`components/runner/`, lifted from the cue sheet, whose
@@ -970,6 +972,8 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
     already follows another selected one, and would go where that goes, is left to follow it. ← → move by 0.1 s, ⇧ by 1 s, ⌥ the end. Bars snap to 0.1 s, to a still bar's
     ends, the follow and the fade within 6 px, and to nothing under ⌥. *Stretch all to* scales every lane and the cue's fade. An FX lane has a start, a time and a curve
     only. Scenery and Move in dark are read only.
+  - **Start from** (`TransitionShapes.tsx`) puts a ready-made set in place of the cue's lanes, worked out by the desk over its fade, and asks
+    first when the cue has some; *No timing of its own* takes them all away. **Copy timing to…** opens the sheet the cue actions open (below).
   - **Heads that start one after another** are a line each within one bar, which runs from the first head's start to the last one's end (`spanOf`); a
     drag still writes the first head's start and each one's time. The value reads their range, or *Mixed*, while they differ. Each head's
     place is the desk's (`steps`): a new Order, or a new colour path, is drawn once it answers. Over 24 heads the lines are an even sample of

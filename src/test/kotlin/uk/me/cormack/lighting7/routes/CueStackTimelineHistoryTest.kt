@@ -26,6 +26,7 @@ import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.timing
 import uk.me.cormack.lighting7.plugins.HISTORY_ENTRY_HEADER
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
@@ -207,5 +208,37 @@ class CueStackTimelineHistoryTest : RouteIntegrationTest() {
         assertFalse(entryOf(set).undone)
         assertEquals(HttpStatusCode.OK, client.move("redo", id).status)
         assertEquals(after, stored())
+    }
+
+    @Test
+    fun `a shape is named as its menu names it, and a copy to several cues is one entry undo takes back whole`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val act2 = client.stack("Act 2")
+        val q1 = client.cue(act, "Look one")
+        val q2 = client.cue(act, "Look two")
+        val far = client.cue(act2, "Far")
+        transaction(state.database) {
+            DaoCue[q1].fadeDuration = Duration.ofSeconds(4)
+            DaoCueStackEntry.all().forEach { it.cueNumber = mapOf(q1 to "13", q2 to "14", far to "1")[it.cueId] }
+        }
+        state.ensureHistory(projectId)
+        fun timings() = transaction(state.database) { listOf(q2, far).map { DaoCue[it].timing } }
+        fun copyTo(vararg cueIds: Int) = Json.parseToJsonElement("""{"op":"transitionCopy","fromCueId":$q1,"cueIds":${cueIds.toList()}}""").jsonObject
+
+        assertEquals("Q13: Colour last", entryOf(client.edit(act, transitionOp("transitionShape", q1, """{"shape":"COLOUR_LAST"}"""))).label)
+        assertEquals("Copied timing from Q13 to Q14", entryOf(client.edit(act, copyTo(q2))).label)
+        client.edit(act, transitionOp("transitionClear", q2, "{}"))
+        assertEquals("Copied timing from Q13 to Q1", entryOf(client.edit(act, copyTo(far))).label)
+        client.edit(act2, transitionOp("transitionClear", far, "{}"))
+
+        val before = timings()
+        val copy = entryOf(client.edit(act, copyTo(q2, far)))
+        assertEquals("Copied timing from Q13 to 2 cues", copy.label)
+        val source = transaction(state.database) { DaoCue[q1].timing }
+        assertEquals(listOf(source, source), timings())
+        assertEquals(HttpStatusCode.OK, client.move("undo", copy.id).status)
+        assertEquals(before, timings())
     }
 }
