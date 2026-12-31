@@ -59,6 +59,23 @@ export const percentOf = (scale: TimeScale, ms: number): number => (Math.min(Mat
 
 export const endOf = (times: Pick<TransitionTimes, 'startMs' | 'timeMs'>): number => times.startMs + times.timeMs
 
+/** The places to draw a line for: each of [steps], or where there are more than [most], as many of those that differ, evenly from the first to the last. */
+export function stepsDrawn(steps: readonly number[], most: number): readonly number[] {
+  if (steps.length <= most) return steps
+  const places = [...new Set(steps)].sort((a, b) => a - b)
+  if (places.length <= most) return places
+  return Array.from({ length: most }, (_, i) => places[Math.round((i * (places.length - 1)) / (most - 1))])
+}
+
+/** When the lanes of heads that start at [steps] run, from the first head's start to the last one's end. */
+export function spanOf({ times, steps }: { times: TransitionTimes; steps?: readonly number[] }): Pick<TransitionTimes, 'startMs' | 'timeMs'> {
+  const [first, last] = steps == null || steps.length === 0 ? [0, 0] : [Math.min(...steps), Math.max(...steps)]
+  return { startMs: times.startMs + first * times.perHeadMs, timeMs: times.timeMs + (last - first) * times.perHeadMs }
+}
+
+/** [times] for the head that starts at [step]. */
+export const timesAt = (times: TransitionTimes, step: number): TransitionTimes => ({ ...times, startMs: times.startMs + step * times.perHeadMs })
+
 /** A bar's place along the track, in percent. */
 export function barOf(scale: TimeScale, times: Pick<TransitionTimes, 'startMs' | 'timeMs'>): { left: number; width: number } {
   const left = percentOf(scale, times.startMs)
@@ -67,12 +84,12 @@ export function barOf(scale: TimeScale, times: Pick<TransitionTimes, 'startMs' |
 
 /** Everything the tab draws ends by the scale of this. */
 export function endsOf(read: CueTransition): number[] {
-  const rowEnds = (rows: readonly TransitionRow[] = []): number[] => rows.flatMap((row) => [endOf(row.times), ...rowEnds(row.rows)])
+  const rowEnds = (rows: readonly TransitionRow[] = []): number[] => rows.flatMap((row) => [endOf(spanOf(row)), ...rowEnds(row.rows)])
   return [
     read.fadeMs,
     read.lengthMs ?? 0,
     read.followMs ?? 0,
-    ...read.kinds.flatMap((k) => [...(k.own ? [endOf(k.times)] : []), ...rowEnds(k.rows)]),
+    ...read.kinds.flatMap((k) => [...(k.own ? [endOf(spanOf(k))] : []), ...rowEnds(k.rows)]),
     ...read.scenery.map((move) => move.timeMs),
     ...read.dark.map(endOf),
   ]
@@ -122,8 +139,24 @@ export function valueAt(change: TransitionChange, times: TransitionTimes, ms: nu
   return { text: `${Math.round(progress * 100)}% there` }
 }
 
+/** What [change] reads at [ms] over heads that start at [steps]: their range of levels, or *Mixed*, while they differ. */
+export function valueOver(change: TransitionChange, times: TransitionTimes, steps: readonly number[], ms: number): TransitionValue | null {
+  if (steps.length === 0 || (change.how !== 'FADE' && change.how !== 'STEP')) return valueAt(change, times, ms)
+  const values = [...new Set(steps)].map((step) => valueAt(changeAt(change, times, step), timesAt(times, step), ms))
+  const [first] = values
+  if (values.every((v) => v?.text === first?.text)) return first
+  const levels = values.flatMap((v) => (v?.level == null ? [] : [v.level, v.levelMax ?? v.level]))
+  if (values.some((v) => v?.level == null)) return { text: 'Mixed' }
+  const [low, high] = [Math.min(...levels), Math.max(...levels)]
+  return { text: `${percent(low)}–${percent(high)}%`, level: low, levelMax: high }
+}
+
+/** [change] as the head that starts at [step] makes it. */
+export const changeAt = (change: TransitionChange, times: TransitionTimes, step: number): TransitionChange =>
+  change.how === 'STEP' && change.atMs != null ? { ...change, atMs: change.atMs + step * times.perHeadMs } : change
+
 /** The colours of [path] along the whole track, as a gradient. */
-export function gradientOf(scale: TimeScale, times: TransitionTimes, path: readonly string[]): string {
+export function gradientOf(scale: TimeScale, times: Pick<TransitionTimes, 'startMs' | 'timeMs' | 'curve'>, path: readonly string[]): string {
   const { left, width } = barOf(scale, times)
   const stops = Array.from({ length: path.length }, (_, i) => {
     const t = i / (path.length - 1)
@@ -165,20 +198,27 @@ export function pictureOf(spans: readonly TransitionSpan[], lengthMs: number): {
 /** The times of a cue's stored [lanes] with no rig to read: each field its own, its kind's, then the cue's. */
 export function storedTimes(lane: TransitionLane, lanes: readonly TransitionLane[], cue: { fadeMs: number; curve: EasingCurve }): TransitionTimes {
   const wide = lane.target == null ? undefined : lanes.find((l) => l.kind === lane.kind && l.target == null)
-  const field = <K extends 'startMs' | 'timeMs' | 'curve' | 'settingsAt'>(key: K) => {
+  const field = <K extends 'startMs' | 'timeMs' | 'curve' | 'settingsAt' | 'perHeadMs' | 'order' | 'colourPath'>(key: K) => {
     if (lane[key] != null) return { value: lane[key], source: { target: lane.target ?? null } }
     if (wide?.[key] != null) return { value: wide[key], source: { target: null } }
     return { value: null, source: null }
   }
   const [start, time, curve, settings] = [field('startMs'), field('timeMs'), field('curve'), field('settingsAt')]
+  const [perHead, order, path] = [field('perHeadMs'), field('order'), field('colourPath')]
   return {
     startMs: start.value ?? 0,
     timeMs: time.value ?? cue.fadeMs,
     curve: curve.value ?? cue.curve,
     settingsAt: settings.value ?? 'HALF',
+    perHeadMs: perHead.value ?? 0,
+    order: order.value ?? 'NORMAL',
+    colourPath: path.value ?? 'STRAIGHT',
     startFrom: start.source,
     timeFrom: time.source,
     curveFrom: curve.source,
     settingsFrom: settings.source,
+    perHeadFrom: perHead.source,
+    orderFrom: order.source,
+    pathFrom: path.source,
   }
 }

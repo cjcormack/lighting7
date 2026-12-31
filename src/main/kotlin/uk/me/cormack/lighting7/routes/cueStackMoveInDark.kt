@@ -65,7 +65,7 @@ internal fun stackMoveInDarkPlan(state: State, stack: DaoCueStack, rigLoaded: Bo
             entry.id.value to entry.autoAdvanceDelay?.toMillis()?.takeIf { entry.autoAdvance }
         }
         val cueByEntry = ordered.associate { it.entryId to it.cueId }
-        val transitions = stackTransitions(state, ordered, stack.loop, entries.mapNotNull { it.cue }.associateBy { it.id.value })
+        val transitions = stackTransitions(state, ordered, stack.loop, entries.mapNotNull { it.cue }.associateBy { it.id.value }, stack.moveInDarkSettings)
         MoveInDarkPlanner.staticPlan(
             MoveInDarkPlanner.StaticInput(
                 settings = stack.moveInDarkSettings,

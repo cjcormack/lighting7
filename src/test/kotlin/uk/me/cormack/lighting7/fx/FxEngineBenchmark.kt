@@ -13,6 +13,7 @@ import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fixture.dmx.LedLightbar12PixelFixture
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.SpeedMasterSource
@@ -696,21 +697,34 @@ class FxEngineBenchmark {
 
     /** Two seconds down, five up, the colour a second later, and every fourth fixture down on a time of its own. */
     @Test
-    fun `crossfade with transition lanes`() {
-        assumeBenchmarkEnabled()
-
-        val rig = newCrossfadeRig()
-        val layer = rig.engine.cueLayer
-        val lanes = listOf(
+    fun `crossfade with transition lanes`() = crossfadeOn("crossfade-lanes") { rig ->
+        listOf(
             TransitionLaneDto(TransitionKind.DOWN, timeMs = 2_000),
             TransitionLaneDto(TransitionKind.UP, timeMs = 5_000),
             TransitionLaneDto(TransitionKind.COLOUR, startMs = 1_000, timeMs = 4_000),
         ) + rig.fixtures.fixtures.filterIndexed { i, _ -> i % 4 == 0 }.take(MAX_FIXTURE_LANES).mapIndexed { i, fixture ->
             TransitionLaneDto(TransitionKind.DOWN, CueTargetDto("fixture", fixture.key), timeMs = 2_000L + 100 * (i % 8))
         }
+    }
+
+    /** Every head later than the last on Up and Down, and the colour round the wheel in a roll from the centre. */
+    @Test
+    fun `crossfade with rolled lanes`() = crossfadeOn("crossfade-rolled") {
+        listOf(
+            TransitionLaneDto(TransitionKind.DOWN, timeMs = 2_000, perHeadMs = 20),
+            TransitionLaneDto(TransitionKind.UP, timeMs = 5_000, perHeadMs = 20),
+            TransitionLaneDto(TransitionKind.COLOUR, timeMs = 4_000, perHeadMs = 20, order = "CENTRE_OUT", colourPath = ColourPath.SHORT),
+        )
+    }
+
+    private fun crossfadeOn(name: String, lanesFor: (CrossfadeRig) -> List<TransitionLaneDto>) {
+        assumeBenchmarkEnabled()
+
+        val rig = newCrossfadeRig()
+        val layer = rig.engine.cueLayer
         val plan = checkNotNull(
             TransitionPlan.compile(
-                lanes, 5_000, EasingCurve.LINEAR,
+                lanesFor(rig), 5_000, EasingCurve.LINEAR,
                 TransitionPlan.Change(layer.assignmentsOf(OUTGOING_CUE), layer.assignmentsOf(INCOMING_CUE)),
                 TransitionPlan.Rig.of(rig.fixtures),
             ),
@@ -732,9 +746,9 @@ class FxEngineBenchmark {
         val allocBefore = allocatedBytes()
         for (i in 0 until CROSSFADE_FRAMES) timings[i] = measureNanoTime { frame(i, CROSSFADE_FRAMES) }
         val alloc = allocatedBytes().takeIf { it >= 0 && allocBefore >= 0 }?.let { it - allocBefore } ?: -1L
-        val stats = summarize("crossfade-lanes", timings, alloc, sampleName = "frame")
+        val stats = summarize(name, timings, alloc, sampleName = "frame")
 
-        check(stats.p99Ns < 1_000_000_000L) { "crossfade-lanes p99 frame > 1s: ${stats.p99Ns} ns" }
+        check(stats.p99Ns < 1_000_000_000L) { "$name p99 frame > 1s: ${stats.p99Ns} ns" }
     }
 
     // ─── Scenario 4: colour write path with bundled W/A/UV ──────────────────

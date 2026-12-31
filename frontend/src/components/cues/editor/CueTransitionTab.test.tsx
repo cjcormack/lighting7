@@ -225,6 +225,42 @@ describe('CueTransitionTab', () => {
     })
   })
 
+  describe('a rolled lane', () => {
+    const COLOUR = 'COLOUR|fixture|hex-1'
+    /** Both lanes start each head 1s after the last. */
+    const rolled = (steps: number[]): CueTransition => {
+      const read = transitionRead({ lengthMs: 9_000 })
+      const roll = { perHeadMs: 1_000, perHeadFrom: { target: null }, order: 'CENTRE_OUT', orderFrom: { target: null } }
+      return { ...read, kinds: read.kinds.map((k) => ({ ...k, rows: k.rows?.map((row) => ({ ...row, steps, times: { ...row.times, ...roll } })) })) }
+    }
+    const lanes = [...TRANSITION_LANES, { kind: 'UP', perHeadMs: 1_000, order: 'CENTRE_OUT' }, { kind: 'COLOUR', perHeadMs: 1_000, order: 'CENTRE_OUT' }] as const
+    const lines = (id: string) => lane(id).querySelectorAll('[data-head-line]').length
+
+    it('draws a line for each head, under one bar to the last one’s end', () => {
+      READ = rolled([1, 0, 1])
+      draw(makeCue({ transition: [...lanes] }))
+      expect(lines(COLOUR)).toBe(3)
+      expect(lines(FRONT)).toBe(2)
+      const bar = lane(COLOUR).querySelector<HTMLElement>('[data-lane-bar]')!
+      expect((parseFloat(bar.style.width) / 100) * Number(slider().getAttribute('aria-valuemax'))).toBeCloseTo(6_000)
+    })
+
+    it('draws one line where every head starts together', () => {
+      draw()
+      expect([lines(COLOUR), lines(FRONT)]).toEqual([1, 1])
+    })
+
+    it('reads the time between heads, the order and the path of a lane not to be edited', () => {
+      READ = rolled([0, 1])
+      draw(makeCue({ transition: [...lanes] }), { readOnlyReason: 'Locked' })
+      fireEvent.click(lane(COLOUR).querySelector('button')!)
+      const read = document.querySelector('[data-lane-readout]')!
+      expect(read).toHaveTextContent('Each head later by · Colour1s')
+      expect(read).toHaveTextContent('Order · ColourCentre out')
+      expect(read).toHaveTextContent('Colour path · the cueStraight')
+    })
+  })
+
   it('off the running show draws the stored lanes and says so', () => {
     READ = transitionRead({ rigLoaded: false, lengthMs: null })
     draw()
@@ -259,6 +295,12 @@ describe('CueTransitionTab', () => {
     const move = (el: Element, ms: number, over: object = {}) => fireEvent.pointerMove(el, { pointerId: 1, clientX: 100 + (ms / span()) * WIDTH, ...over })
     const release = (el: Element) => fireEvent.pointerUp(el, { pointerId: 1 })
     const ops = () => sent.flatMap((s) => s.ops)
+    const type = (field: RegExp, text: string) => {
+      fireEvent.click(screen.getByRole('button', { name: field }))
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: text } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+    }
     const isSent = (n: number) => waitFor(() => expect(sent).toHaveLength(n))
 
     it('a drag draws as it goes and writes once, on release', async () => {
@@ -498,12 +540,6 @@ describe('CueTransitionTab', () => {
     it('types each field, and picks a curve', async () => {
       draw()
       fireEvent.click(name(COLOUR))
-      const type = (field: RegExp, text: string) => {
-        fireEvent.click(screen.getByRole('button', { name: field }))
-        const input = screen.getByRole('textbox')
-        fireEvent.change(input, { target: { value: text } })
-        fireEvent.keyDown(input, { key: 'Enter' })
-      }
       type(/^Lane start/, '1.5')
       type(/^Lane time/, '250ms')
       fireEvent.change(screen.getByLabelText('Lane curve'), { target: { value: 'SINE_IN' } })
@@ -579,6 +615,31 @@ describe('CueTransitionTab', () => {
       ])
       fireEvent.keyDown(name(FRONT), { key: 'ArrowLeft', shiftKey: true })
       expect(screen.getByText('Everything lands before the follow at 6s.')).toBeInTheDocument()
+    })
+
+    it('writes the time between heads, the order and the colour path', async () => {
+      draw()
+      fireEvent.click(name(COLOUR))
+      type(/^Each head later by/, '0.4')
+      await isSent(1)
+      fireEvent.change(screen.getByLabelText('Lane order'), { target: { value: 'CENTRE_OUT' } })
+      await isSent(2)
+      fireEvent.change(screen.getByLabelText('Lane colour path'), { target: { value: 'SHORT' } })
+      await isSent(3)
+      const target = { type: 'fixture', key: 'hex-1' }
+      expect(ops().map((op) => (op as { lanes: unknown[] }).lanes[0])).toEqual([
+        { kind: 'COLOUR', target, perHeadMs: 400 },
+        { kind: 'COLOUR', target, order: 'CENTRE_OUT' },
+        { kind: 'COLOUR', target, colourPath: 'SHORT' },
+      ])
+    })
+
+    it('offers a colour path on colours alone, and only orders a transition can take', () => {
+      draw()
+      fireEvent.click(name(FRONT))
+      expect(screen.queryByLabelText('Lane colour path')).toBeNull()
+      const orders = [...screen.getByLabelText<HTMLSelectElement>('Lane order').options].map((o) => o.value)
+      expect(orders).toEqual(['NORMAL', 'REVERSE', 'CENTRE_OUT', 'CENTRE_IN', 'RANDOM', 'POSITIONAL'])
     })
   })
 })

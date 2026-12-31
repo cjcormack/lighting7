@@ -1,7 +1,7 @@
 import type { TransitionLane } from '@/api/cuesApi'
 import type { CueTransition, TransitionTimes } from '@/api/transitionApi'
 
-const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', ...over })
+export const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', perHeadMs: 0, order: 'NORMAL', colourPath: 'STRAIGHT', ...over })
 
 /** The lanes [transitionRead]'s cue stores. */
 export const TRANSITION_LANES: TransitionLane[] = [

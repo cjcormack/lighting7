@@ -57,6 +57,8 @@ internal data class CueApplyData(
     val fadeCurve: EasingCurve = EasingCurve.LINEAR,
     /** The cue's transition lanes ([TransitionPlan]), which a stack's GO onto it plays and nothing else does. */
     val transition: List<TransitionLaneDto> = emptyList(),
+    /** What a lane's *Random* order is drawn from: the cue's own, on every desk. */
+    val transitionSeed: Int = 0,
     val stomp: Boolean = false,
     val cueStackId: Int? = null,
     val sortOrder: Int = 0,
@@ -174,6 +176,9 @@ internal fun buildCueApplyDataForCues(cueIds: Collection<Int>): Map<Int, CueAppl
         .associate { it.id.value to it.toCueApplyData(null) }
 }
 
+/** See [CueApplyData.transitionSeed]. */
+internal val DaoCue.transitionSeed: Int get() = uuid.hashCode()
+
 /** The shared body. Assumes [CUE_APPLY_RELATIONS] are already loaded. */
 private fun DaoCue.toCueApplyData(placement: EntryPlacement?): CueApplyData = CueApplyData(
     cueId = id.value,
@@ -197,6 +202,7 @@ private fun DaoCue.toCueApplyData(placement: EntryPlacement?): CueApplyData = Cu
     fadeDurationMs = fadeDuration?.toMillis(),
     fadeCurve = EasingCurve.ofStored(fadeCurve),
     transition = transition,
+    transitionSeed = transitionSeed,
     stomp = stomp,
     cueStackId = placement?.stackId,
     sortOrder = placement?.position ?: 0,

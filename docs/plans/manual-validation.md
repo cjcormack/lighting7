@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-TRANSITION-ORDER`](#fu-manual-transition-order) | a wash rolls on from the centre, and blue goes to amber round through red with no grey | [Cue transitions](cue-transitions-plan.md) S6, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-EDIT`](#fu-manual-transition-edit) | on a touch screen a bar and each of its ends can be taken with a finger, and the next GO plays the lane where it was put | [Cue transitions](cue-transitions-plan.md) S5, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-TAB`](#fu-manual-transition-tab) | the Transition tab of a real cue shows what the eye sees on its GO | [Cue transitions](cue-transitions-plan.md) S4, 2026-12-30 |
 | [`FU-MANUAL-LANES`](#fu-manual-lanes) | a cue whose front light goes out in 2 s while the back light comes up over 6 s does that on the rig, and its progress bar lasts 6 s | [Cue transitions](cue-transitions-plan.md) S3, 2026-12-30 |
@@ -205,6 +206,25 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-TRANSITION-ORDER`
+
+**What it proves**: heads start in the lane's order across the stage, and a colour path looks as its name says on real emitters.
+
+**Why it is here**: the tests check each head's start and the colours sent; only the rig shows whether patch order is stage order and what
+the LEDs make of the colours between.
+
+**Test**, unlocked, with a wash of four or more colour heads, dark and blue in one cue and at full and amber in the next:
+
+1. In the second cue's *Transition* tab give Intensity up *Each head later by* 0.4 s and *Centre out*, and **GO**. The middle heads come up first and
+   the outer pair last, as the tab's lines show.
+2. **Set *Random*, GO BACK, GO, GO BACK, GO.** Both times the heads come up in the same order, the tab's.
+3. **Give Colour *Round the wheel* over 5 s, GO BACK, GO.** Blue goes through magenta and red to amber, never grey or white.
+   *The other way round* goes through green.
+
+10 minutes.
 
 ---
 

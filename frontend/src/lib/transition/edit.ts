@@ -4,7 +4,7 @@ import type { CueTransition, TransitionChange, TransitionRow, TransitionSource, 
 import { ease, type EasingCurve } from '@/lib/easing'
 import { parseFollowDelay } from '@/lib/cueUtils'
 import type { LaneRow } from './rows'
-import { endOf } from './transition'
+import { endOf, spanOf } from './transition'
 
 /** Editing a cue's transition: what a gesture writes on its lanes, and the desk's read drawn with those lanes until it answers. */
 
@@ -12,13 +12,23 @@ import { endOf } from './transition'
 export const LONGEST_MS = 600_000
 /** What the desk takes for a whole transition to be stretched to. */
 const STRETCH_MS = { least: 10, longest: 2 * LONGEST_MS }
+/** What the desk takes between one head and the next. */
+const LONGEST_PER_HEAD_MS = 60_000
 /** The least time a drag leaves a lane. */
 export const LEAST_DRAGGED_MS = 100
 
-export type LaneFields = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt'>
+export type LaneFields = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt' | 'perHeadMs' | 'order' | 'colourPath'>
 type Field = keyof LaneFields
-const FIELDS = ['startMs', 'timeMs', 'curve', 'settingsAt'] as const
-const SOURCE = { startMs: 'startFrom', timeMs: 'timeFrom', curve: 'curveFrom', settingsAt: 'settingsFrom' } as const satisfies Record<Field, keyof TransitionTimes>
+const FIELDS = ['startMs', 'timeMs', 'curve', 'settingsAt', 'perHeadMs', 'order', 'colourPath'] as const
+const SOURCE = {
+  startMs: 'startFrom',
+  timeMs: 'timeFrom',
+  curve: 'curveFrom',
+  settingsAt: 'settingsFrom',
+  perHeadMs: 'perHeadFrom',
+  order: 'orderFrom',
+  colourPath: 'pathFrom',
+} as const satisfies Record<Field, keyof TransitionTimes>
 
 const FX_KINDS: ReadonlySet<TransitionKind> = new Set(['FX_IN', 'FX_OUT'])
 
@@ -85,22 +95,30 @@ function timesFrom(closest: readonly TransitionLane[], cue: CueTimes): Transitio
     return lane == null ? { value: null, from: null } : { value: lane[key] as NonNullable<TransitionLane[K]>, from: { target: lane.target ?? null } }
   }
   const [start, time, curve, settings] = [field('startMs'), field('timeMs'), field('curve'), field('settingsAt')]
+  const [perHead, order, path] = [field('perHeadMs'), field('order'), field('colourPath')]
   return {
     startMs: start.value ?? 0,
     timeMs: time.value ?? cue.fadeMs,
     curve: curve.value ?? cue.curve,
     settingsAt: settings.value ?? 'HALF',
+    perHeadMs: perHead.value ?? 0,
+    order: order.value ?? 'NORMAL',
+    colourPath: path.value ?? 'STRAIGHT',
     startFrom: start.from,
     timeFrom: time.from,
     curveFrom: curve.from,
     settingsFrom: settings.from,
+    perHeadFrom: perHead.from,
+    orderFrom: order.from,
+    pathFrom: path.from,
   }
 }
 
 /**
  * [read] as it would be with these [lanes] over [cue]'s fade: the desk's rule, field by field, over the rows it already
  * drew. It answers [read] itself where that changes nothing. A row's groups are those above it and those it takes a field
- * from, so a head of a group that has only just been given a lane waits for the desk to say so.
+ * from, so a head of a group that has only just been given a lane waits for the desk to say so, as do each head's place
+ * in an order and the colours of a path.
  */
 export function drawnWith(read: CueTransition, lanes: readonly TransitionLane[], cue: CueTimes): CueTransition {
   let moved = read.fadeMs !== cue.fadeMs || read.curve !== cue.curve
@@ -152,13 +170,13 @@ export function drawnWith(read: CueTransition, lanes: readonly TransitionLane[],
 /** When the last lane that moves something ends. */
 function lengthOf(kinds: CueTransition['kinds'], lanes: readonly TransitionLane[], fadeMs: number): number {
   if (!lanes.some((lane) => !FX_KINDS.has(lane.kind))) return fadeMs
-  // A value only one cue sets lands at once or stands until the end, so times nothing.
-  const isMoving = ({ how, from, to }: TransitionChange) => how === 'FADE' || how === 'STEP' || (from != null && to != null)
+  // A value that lands at once, is in place already or stands until the end times nothing.
+  const isMoving = ({ how }: TransitionChange) => how === 'FADE' || how === 'STEP'
   const endsOf = (row: TransitionRow): number[] => {
     const heads = row.rows ?? []
     // A group whose heads each have a row of their own is only their summary.
     const speaks = row.heads == null || heads.length < row.heads
-    return [...(speaks && row.changes?.some(isMoving) ? [endOf(row.times)] : []), ...heads.flatMap(endsOf)]
+    return [...(speaks && row.changes?.some(isMoving) ? [endOf(spanOf(row))] : []), ...heads.flatMap(endsOf)]
   }
   const ends = kinds.flatMap((k) => (FX_KINDS.has(k.kind) ? (k.fx?.length ? [fadeMs] : []) : (k.rows ?? []).flatMap(endsOf)))
   return ends.length === 0 ? fadeMs : Math.max(...ends)
@@ -225,9 +243,10 @@ const FINE_MS = 10
  * How far [part] of [row] goes for a drag of [byMs]: onto the nearest of [lines] within [reachMs], else to a tenth of a
  * second. A bar moved whole goes by either of its ends. [free] snaps to nothing.
  */
-export function snapped(row: Pick<LaneRow, 'times'>, part: BarPart, byMs: number, lines: readonly number[], reachMs: number, free: boolean): number {
-  const { startMs } = row.times
-  const end = endOf(row.times)
+export function snapped(row: Pick<LaneRow, 'times' | 'steps'>, part: BarPart, byMs: number, lines: readonly number[], reachMs: number, free: boolean): number {
+  const span = spanOf(row)
+  const { startMs } = span
+  const end = endOf(span)
   const edges = part === 'move' ? [startMs, end] : [part === 'start' ? startMs : end]
   const step = free ? FINE_MS : GRID_MS
   const byGrid = Math.round((edges[0] + byMs) / step) * step - edges[0]
@@ -247,13 +266,19 @@ export function snapped(row: Pick<LaneRow, 'times'>, part: BarPart, byMs: number
 export function linesOf(rows: readonly LaneRow[], selected: ReadonlySet<string>, { fadeMs, followMs }: Pick<CueTransition, 'fadeMs' | 'followMs'>): number[] {
   const above = aboveOf(rows)
   const still = rows.filter((row) => !selected.has(row.id) && !above.get(row.id)!.some((r) => selected.has(r.id)))
-  return [...new Set([0, fadeMs, ...(followMs == null ? [] : [followMs]), ...still.flatMap((row) => [row.times.startMs, endOf(row.times)])])]
+  return [...new Set([0, fadeMs, ...(followMs == null ? [] : [followMs]), ...still.map(spanOf).flatMap((span) => [span.startMs, endOf(span)])])]
 }
 
 /** A lane's start or time as typed: null to take the wider lane's, undefined where the desk would refuse it. */
 export function parseLaneTime(raw: string): number | null | undefined {
   const ms = parseFollowDelay(raw)
   return ms != null && ms > LONGEST_MS ? undefined : ms
+}
+
+/** How much later each head starts, as typed, by the rule of [parseLaneTime]. */
+export function parsePerHead(raw: string): number | null | undefined {
+  const ms = parseFollowDelay(raw)
+  return ms != null && ms > LONGEST_PER_HEAD_MS ? undefined : ms
 }
 
 /** A length typed for the whole transition: undefined where the desk would refuse it. */

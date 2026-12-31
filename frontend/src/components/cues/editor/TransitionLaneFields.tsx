@@ -3,11 +3,14 @@ import { InlineEditField } from '@/components/InlineEditField'
 import { CurveGlyph } from '@/components/CurveGlyph'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { parseExtendedColour } from '@/components/fx/colourUtils'
 import { CUE_CURVE_OPTIONS } from '@/lib/cueUtils'
 import type { EasingCurve } from '@/lib/easing'
 import type { TransitionSource, TransitionTimes } from '@/api/transitionApi'
+import { ORDER_OPTIONS, orderLabel } from '@/lib/orderLabels'
+import { COLOUR_PATH_WORDS, COLOUR_PATHS, pathGradient, type ColourPath } from '@/lib/transition/colourPath'
 import { sourceWords, type LaneRow } from '@/lib/transition/rows'
-import { parseLaneTime, type LaneFields } from '@/lib/transition/edit'
+import { parseLaneTime, parsePerHead, type LaneFields } from '@/lib/transition/edit'
 import { KIND_LABEL, secondsOf } from '@/lib/transition/transition'
 
 /** The Transition tab's fields for the selected lanes, typed or read. */
@@ -15,6 +18,9 @@ import { KIND_LABEL, secondsOf } from '@/lib/transition/transition'
 type SettingsAt = TransitionTimes['settingsAt']
 const SETTINGS_WORDS: Record<SettingsAt, string> = { START: 'At the start', HALF: 'Half way', END: 'At the end' }
 const SETTINGS = Object.keys(SETTINGS_WORDS) as SettingsAt[]
+
+/** Those that give each head one start of its own. */
+const ORDERS = ORDER_OPTIONS.filter((order) => order !== 'PING_PONG' && order !== 'UNIFIED')
 
 const curveLabel = (curve: EasingCurve): string => CUE_CURVE_OPTIONS.find((o) => o.value === curve)?.label ?? curve
 const hasSettings = (row: LaneRow) => row.kind === 'COLOUR' || row.kind === 'BEAM'
@@ -30,8 +36,21 @@ function shared<T>(rows: readonly LaneRow[], valueOf: (row: LaneRow) => T): T | 
   return rows.every((row) => valueOf(row) === first) ? first : null
 }
 
-const secondsTyped = (text: string): string => {
-  const ms = parseLaneTime(text)
+/** The two colours a path is drawn between: the first [rows] have, else two it takes a long way round from. */
+function endsOfPath(rows: readonly LaneRow[]): readonly [string, string] {
+  for (const { changes } of rows) {
+    const path = changes.find((change) => change.paths?.length)?.paths?.[0]
+    if (path != null) return [parseExtendedColour(path[0]).hex, parseExtendedColour(path[path.length - 1]).hex]
+  }
+  return ['#0000ff', '#ff8000']
+}
+
+function PathPicture({ path, ends: [from, to] }: { path: ColourPath; ends: readonly [string, string] }) {
+  return <i aria-hidden data-colour-path={path} className="h-3 w-12 shrink-0 rounded-[2px] border border-black/20 dark:border-white/20" style={{ background: pathGradient(from, to, path) }} />
+}
+
+const secondsTyped = (text: string, parse: typeof parseLaneTime): string => {
+  const ms = parse(text)
   return ms == null ? text : secondsOf(ms)
 }
 
@@ -48,21 +67,21 @@ export function TransitionLaneFields({
   onSet: (fields: LaneFields) => void
   onClear: () => void
 }) {
-  const from = (source: 'startFrom' | 'timeFrom' | 'curveFrom' | 'settingsFrom') => shared(rows, (row) => sourceWords(row.times[source], row))
-  const time = (field: 'startMs' | 'timeMs', label: string) => {
+  const from = (source: 'startFrom' | 'timeFrom' | 'curveFrom' | 'settingsFrom' | 'perHeadFrom' | 'orderFrom' | 'pathFrom') => shared(rows, (row) => sourceWords(row.times[source], row))
+  const time = (field: 'startMs' | 'timeMs' | 'perHeadMs', label: string, parse = parseLaneTime) => {
     const value = shared(rows, (row) => row.times[field])
     return (
       <InlineEditField
         value={value == null ? '' : secondsOf(value)}
         placeholder="Mixed"
-        formatDisplay={(text) => (text === '' ? 'Mixed' : secondsTyped(text))}
+        formatDisplay={(text) => (text === '' ? 'Mixed' : secondsTyped(text, parse))}
         ariaLabel={label}
         title={value == null ? 'Seconds. A dash takes the wider lanes’.' : 'Seconds. Empty takes the wider lane’s.'}
         className="w-16 tabular-nums"
         commitOnUnmount
         holdCommit={false}
         onCommit={(text) => {
-          const ms = parseLaneTime(text)
+          const ms = parse(text)
           if (ms === undefined) return false
           onSet({ [field]: ms })
         }}
@@ -70,6 +89,8 @@ export function TransitionLaneFields({
     )
   }
   const settingsRows = rows.filter(hasSettings)
+  const rolls = rows.some((row) => row.times.perHeadMs > 0)
+  const ends = endsOfPath(rows)
   return (
     <div className={BOX} data-lane-fields={rows.length === 1 ? rows[0].id : rows.length}>
       <Field label="Lane" from={null}>
@@ -106,6 +127,40 @@ export function TransitionLaneFields({
               {SETTINGS.map((at) => (
                 <SelectItem key={at} value={at}>
                   {SETTINGS_WORDS[at]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+      <Field label="Each head later by" from={from('perHeadFrom')}>
+        {time('perHeadMs', 'Each head later by', parsePerHead)}
+      </Field>
+      <Field label="Order" from={from('orderFrom')}>
+        <Select value={shared(rows, (row) => row.times.order) ?? ''} onValueChange={(order) => onSet({ order })} disabled={!rolls}>
+          <SelectTrigger size="sm" aria-label="Lane order" title={rolls ? undefined : 'Every head starts together: say how much later each one is first'} className="h-7 text-xs data-[size=sm]:h-7">
+            <SelectValue placeholder="Mixed" />
+          </SelectTrigger>
+          <SelectContent>
+            {ORDERS.map((order) => (
+              <SelectItem key={order} value={order}>
+                {orderLabel(order)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      {rows.every((row) => row.kind === 'COLOUR') && (
+        <Field label="Colour path" from={from('pathFrom')}>
+          <Select value={shared(rows, (row) => row.times.colourPath) ?? ''} onValueChange={(path) => onSet({ colourPath: path as ColourPath })}>
+            <SelectTrigger size="sm" aria-label="Lane colour path" className="h-7 text-xs data-[size=sm]:h-7">
+              <SelectValue placeholder="Mixed" />
+            </SelectTrigger>
+            <SelectContent>
+              {COLOUR_PATHS.map((path) => (
+                <SelectItem key={path} value={path}>
+                  <PathPicture path={path} ends={ends} />
+                  {COLOUR_PATH_WORDS[path]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -163,6 +218,26 @@ export function LaneReadOut({ row, reason, onRefused }: { row: LaneRow; reason?:
       {hasSettings(row) && (
         <Field label="Settings change" from={from(times.settingsFrom)}>
           {value(SETTINGS_WORDS[times.settingsAt])}
+        </Field>
+      )}
+      {row.kind != null && times.perHeadMs > 0 && (
+        <>
+          <Field label="Each head later by" from={from(times.perHeadFrom)}>
+            {value(secondsOf(times.perHeadMs))}
+          </Field>
+          <Field label="Order" from={from(times.orderFrom)}>
+            {value(orderLabel(times.order))}
+          </Field>
+        </>
+      )}
+      {row.kind === 'COLOUR' && (
+        <Field label="Colour path" from={from(times.pathFrom)}>
+          {value(
+            <>
+              <PathPicture path={times.colourPath} ends={endsOfPath([row])} />
+              {COLOUR_PATH_WORDS[times.colourPath]}
+            </>,
+          )}
         </Field>
       )}
     </div>

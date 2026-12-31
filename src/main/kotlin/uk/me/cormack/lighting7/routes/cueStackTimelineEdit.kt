@@ -219,7 +219,7 @@ internal fun editTimeline(state: State, project: DaoProject, stackId: Int, reque
             valuePalette = { uuid -> state.show.paletteRegistry.snapshot(uuid)?.takeIf { it.effect == null } },
             planner = StateCopyPlanner(fixtures, intensity = { HeadIntensity.classify(fixtures) }) { data -> rigCueCook(state, data.cueId, data) },
             fixtures = fixtures,
-            lengthOf = { from, to -> transitionLength(state, from, to) },
+            lengthOf = { from, to -> transitionLength(state, from, to, stack.moveInDarkSettings) },
             loops = stack.loop,
             copiesState = request.ops.any { (it["op"] as? JsonPrimitive)?.contentOrNull == "stateCopy" },
         )

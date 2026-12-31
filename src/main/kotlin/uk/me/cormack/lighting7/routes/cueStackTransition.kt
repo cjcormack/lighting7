@@ -26,14 +26,13 @@ import uk.me.cormack.lighting7.fx.MoveInDarkPlanner
 import uk.me.cormack.lighting7.fx.StrobeStep
 import uk.me.cormack.lighting7.fx.TransitionPlan
 import uk.me.cormack.lighting7.fx.anyCueMovesOnItsOwn
-import uk.me.cormack.lighting7.fx.blendExtendedColours
-import uk.me.cormack.lighting7.fx.cueContent
+import uk.me.cormack.lighting7.fx.crossColours
 import uk.me.cormack.lighting7.fx.cueGoLabel
-import uk.me.cormack.lighting7.fx.cueMoveInDarkSettingsOf
 import uk.me.cormack.lighting7.fx.entryAbove
 import uk.me.cormack.lighting7.fx.fadesAlone
 import uk.me.cormack.lighting7.fx.stackTransitions
-import uk.me.cormack.lighting7.models.CueMoveInDarkSettings
+import uk.me.cormack.lighting7.fx.transitionSeed
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
@@ -97,7 +96,7 @@ private class TransitionReader(
 
     fun read(): CueTransitionDto {
         val reading = show?.let(::Rig)
-        val times = reading?.reading ?: TransitionPlan.read(lanes, fadeMs, curve, TransitionPlan.Change(emptyList(), emptyList()), NO_RIG)
+        val times = reading?.reading ?: TransitionPlan.read(lanes, fadeMs, curve, TransitionPlan.Change(emptyList(), emptyList()), NO_RIG, cue.transitionSeed)
         return CueTransitionDto(
             stackId = stack.id.value,
             entryId = to.id.value,
@@ -113,6 +112,7 @@ private class TransitionReader(
                     kind = kind,
                     own = lanes.any { it.kind == kind && it.target == null },
                     times = if (kind in FX_KINDS) cueTimes() else times.times(kind).toDto(),
+                    steps = if (kind in FX_KINDS) emptyList() else reading?.stepsOf(kind).orEmpty(),
                     rows = when {
                         kind in FX_KINDS -> emptyList()
                         reading != null -> reading.rowsOf(kind)
@@ -135,7 +135,7 @@ private class TransitionReader(
     }
 
     /** Effects come and go on the cue's own fade, whatever lanes it has for them. */
-    private fun cueTimes() = TransitionTimesDto(0, fadeMs, curve, SettingsAt.HALF)
+    private fun cueTimes() = TransitionTimesDto(0, fadeMs, curve, SettingsAt.HALF, 0, TransitionPlan.DEFAULT_ORDER, ColourPath.STRAIGHT)
 
     /** What the two cues do on the running [show]'s rig. */
     private inner class Rig(private val show: Show) {
@@ -148,30 +148,24 @@ private class TransitionReader(
         private val cooked = CookedCues(
             state,
             if (movesInDark) ordered.mapTo(HashSet()) { it.cueId } else setOfNotNull(from?.cueId, to.cueId),
+            stack.moveInDarkSettings,
         )
 
         val fx: FxChange = cooked.fxChange(from?.cueId, to.cueId!!)
-        val reading: TransitionPlan.Reading = TransitionPlan.read(lanes, fadeMs, curve, cooked.change(from?.cueId, to.cueId!!, fx), rig)
+        val reading: TransitionPlan.Reading = TransitionPlan.read(lanes, fadeMs, curve, cooked.change(from?.cueId, to.cueId!!, fx), rig, cue.transitionSeed)
 
-        private val intensity: Map<String, HeadIntensity> by lazy { HeadIntensity.classify(fixtures) }
-        private val darkSettings by lazy { cueMoveInDarkSettingsOf(ordered.map { it.cueId }) }
-        private val contents = HashMap<Int, MoveInDarkPlanner.CueContent>()
-
-        private fun contentOf(cueId: Int): MoveInDarkPlanner.CueContent = contents.getOrPut(cueId) {
-            val data = cooked.data[cueId] ?: return@getOrPut MoveInDarkPlanner.CueContent(emptyList())
-            cueContent(state, cueId, data, intensity, darkSettings[cueId] ?: CueMoveInDarkSettings.DEFAULT, cooked.cook(cueId)!!)
-        }
+        private val intensity: Map<String, HeadIntensity> get() = cooked.intensity
 
         private val staticPlan: List<MoveInDarkPlanner.StaticEntry> by lazy {
             val byEntry = entries.associateBy { it.id.value }
-            val lengths by lazy { stackTransitions(state, ordered, stack.loop, entries.associate { it.cueId!! to it.cue!! }) }
+            val lengths by lazy { stackTransitions(state, ordered, stack.loop, entries.associate { it.cueId!! to it.cue!! }, stack.moveInDarkSettings) }
             MoveInDarkPlanner.staticPlan(
                 MoveInDarkPlanner.StaticInput(
                     settings = stack.moveInDarkSettings,
                     ordered = ordered,
                     loop = stack.loop,
                     heads = intensity,
-                    content = ::contentOf,
+                    content = cooked::contentOf,
                     followMs = { id -> byEntry.getValue(id).let { entry -> entry.autoAdvanceDelay?.toMillis()?.takeIf { entry.autoAdvance } } },
                     fadeMs = { id -> lengths[id]?.lengthMs ?: byEntry.getValue(id).cue!!.fadeDuration?.toMillis() ?: 0L },
                 ),
@@ -200,12 +194,12 @@ private class TransitionReader(
                         next = ordered.getOrNull(entries.indexOf(live) + 1) ?: ordered.first().takeIf { stack.loop },
                         stack.loop,
                         intensity,
-                        ::contentOf,
+                        cooked::contentOf,
                     ),
                 )
-                val litBefore = from?.let { MoveInDarkPlanner.litHeads(contentOf(it.cueId!!), intensity) }.orEmpty()
-                val litAfter = MoveInDarkPlanner.litHeads(contentOf(to.cueId!!), intensity)
-                val darkBefore = MoveInDarkPlanner.darkHeads(from?.let { contentOf(it.cueId!!) } ?: MoveInDarkPlanner.CueContent(emptyList()), intensity)
+                val litBefore = from?.let { MoveInDarkPlanner.litHeads(cooked.contentOf(it.cueId!!), intensity) }.orEmpty()
+                val litAfter = MoveInDarkPlanner.litHeads(cooked.contentOf(to.cueId!!), intensity)
+                val darkBefore = cooked.darkIn(from?.cueId)
                 val before = from?.let(::planFrom).orEmpty().filterKeys { it in darkBefore }
                 val after = planFrom(to).filterKeys { it !in litAfter }
                     // One already dark has made a move it was to make for the same entry.
@@ -213,7 +207,7 @@ private class TransitionReader(
                 val late = tooQuick()
                 set = before.filter { (head, move) -> move.targetEntryId == to.id.value && head !in late }
                     .mapValues { (_, move) -> move.rows.mapTo(HashSet()) { it.attribute } }
-                landed = caughtUpOf(darkBefore)
+                landed = cooked.landed(from?.cueId, to.cueId!!)
                 val changed = reading.changed.groupBy { it.target to it.attribute }
                 fun darkAt(head: String): Long {
                     if (head !in litBefore) return 0
@@ -238,16 +232,6 @@ private class TransitionReader(
             inPlace = set
             caughtUp = landed
             dark = spans
-        }
-
-        private fun caughtUpOf(dark: Set<String>): Map<String, Set<String>> {
-            val content = contentOf(to.cueId!!)
-            val rows = MoveInDarkPlanner.effectiveRows(content.rows)
-            val lit = MoveInDarkPlanner.litHeads(MoveInDarkPlanner.CueContent(rows, content.intensityFxHeads), intensity)
-            val settings = content.moveInDark.effective(stack.moveInDarkSettings)
-            return rows.filter { it.targetKey in lit && it.targetKey in dark }.groupBy { it.targetKey }.mapValues { (head, its) ->
-                MoveInDarkPlanner.catchUpRows(intensity.getValue(head), its, settings, content.moveInDark).mapTo(HashSet()) { it.attribute }
-            }
         }
 
         /** The heads a follow out of the entry above gives no time to move in the dark. */
@@ -342,6 +326,13 @@ private class TransitionReader(
 
             fun isIn(group: String): Boolean = rig.membersOf(group).let { members -> keys.all { it in members || rig.parentOf(it) in members } }
 
+            /** Its place among the heads that start one after another, or each cell's where they differ. */
+            val steps: List<Int> by lazy {
+                val moving = changed.filter { it.moves && it.times.perHeadMs > 0L }
+                moving.map { it.times.step }.distinct().takeIf { it.size <= 1 }
+                    ?: moving.distinctBy { it.target }.sortedBy { rig.elementsOf(key).indexOf(it.target) }.map { it.times.step }
+            }
+
             fun agrees(other: Head): Boolean = times == other.times && changes == other.changes
         }
 
@@ -368,11 +359,22 @@ private class TransitionReader(
             }.filter { it.changes.isNotEmpty() }
         }
 
+        /** The places in [kind]'s own roll of the heads that run when the kind does, in patch order. */
+        fun stepsOf(kind: TransitionKind): List<Int> {
+            val its = reading.times(kind)
+            if (its.perHeadMs == 0L) return emptyList()
+            fun runsWithKind(times: TransitionPlan.Times) = times.roll == its.roll &&
+                times.lane.startMs == its.lane.startMs && times.lane.timeMs == its.lane.timeMs
+            return reading.changed.filter { it.kind == kind && it.moves && runsWithKind(it.times) }
+                .distinctBy { fixtureOf(it.target) }.sortedBy { orderOf(it.target) }.map { it.times.step }
+        }
+
         private fun headRow(head: Head): TransitionRowDto = TransitionRowDto(
             target = CueTargetDto("fixture", head.key),
             name = nameOf(head.key),
             own = head.laned,
             times = head.times,
+            steps = head.steps,
             changes = head.changes,
             rows = head.apart.map(::headRow),
         )
@@ -381,12 +383,15 @@ private class TransitionReader(
         private fun groupRow(kind: TransitionKind, group: String, laned: Boolean, heads: List<Head>): TransitionRowDto {
             val target = CueTargetDto("group", group)
             val alike = heads.filter { !it.laned }.groupBy { it.times to it.changes }.values.maxByOrNull { it.size }?.takeIf { it.size * 2 > heads.size }
+            val times = alike?.first()?.times ?: reading.times(kind, target).toDto()
+            val places = rig.membersOf(group).withIndex().associate { (index, key) -> key to index }
             return TransitionRowDto(
                 target = target,
                 name = group,
                 missing = !fixtures.hasTarget(target),
                 own = laned,
-                times = alike?.first()?.times ?: reading.times(kind, target).toDto(),
+                times = times,
+                steps = (alike ?: heads).filter { it.times == times }.sortedBy { places[it.key] ?: Int.MAX_VALUE }.flatMap { it.steps },
                 heads = heads.map { fixtureOf(it.key) }.distinct().size,
                 of = fixturesOf(group).size,
                 changes = alike?.first()?.changes ?: mergedOf(heads),
@@ -403,7 +408,7 @@ private class TransitionReader(
             val alone = c.from == null || c.to == null
             val fades = row.fadesAlone && (row.value is AttributeValue.Slider || row.value is AttributeValue.Colour)
             if (alone && fades && !c.moves) return null
-            val slot = c.times.slot
+            val slot = c.times.lane
             val strobe = if (row.strobe == null) null else strobeChange(c)
             val how = when {
                 c.attribute in inPlace[c.target].orEmpty() -> TransitionHow.IN_PLACE
@@ -427,7 +432,7 @@ private class TransitionReader(
                 },
                 from = c.from?.let(::valueOf) ?: if (fades) darkOf(row) else null,
                 to = c.to?.let(::valueOf) ?: if (fades) darkOf(row) else null,
-                paths = if (how == TransitionHow.FADE) listOfNotNull(pathOf(c.from, c.to)) else emptyList(),
+                paths = if (how == TransitionHow.FADE) listOfNotNull(pathOf(c.from, c.to, slot.colourPath)) else emptyList(),
             )
         }
 
@@ -450,7 +455,7 @@ private class TransitionReader(
 
         /** What a strobe does: the lit side's stands for the whole lane, two lit sides change half way, and one band's speeds blend. */
         private fun strobeChange(c: TransitionPlan.Changed): StrobeChange {
-            val slot = c.times.slot
+            val slot = c.times.lane
             val halfWay = StrobeChange(TransitionHow.STEP, slot.copy(settingsAt = SettingsAt.HALF).changesMs)
             val step = strobes[c.target to c.attribute] ?: return halfWay
             fun levelAt(progress: Double): Int? {
@@ -500,10 +505,10 @@ private class TransitionReader(
 
         private fun percent(level: Int): Int = (level * 100 / 255.0).roundToInt()
 
-        private fun pathOf(from: Assignment?, to: Assignment?): List<String>? {
+        private fun pathOf(from: Assignment?, to: Assignment?, path: ColourPath): List<String>? {
             if (from?.value !is AttributeValue.Colour && to?.value !is AttributeValue.Colour) return null
             fun colourOf(row: Assignment?) = (row?.value as? AttributeValue.Colour)?.value ?: ExtendedColour.BLACK
-            return (0..COLOUR_STEPS).map { blendExtendedColours(colourOf(from), colourOf(to), it.toDouble() / COLOUR_STEPS).toSerializedString() }
+            return (0..COLOUR_STEPS).map { crossColours(colourOf(from), colourOf(to), it.toDouble() / COLOUR_STEPS, path).toSerializedString() }
         }
 
         private fun mergedOf(heads: List<Head>): List<TransitionChangeDto> =
@@ -535,19 +540,27 @@ private class TransitionReader(
     }
 
     private fun TransitionPlan.Times.toDto() = TransitionTimesDto(
-        startMs = slot.startMs,
-        timeMs = slot.timeMs,
-        curve = slot.curve,
-        settingsAt = slot.settingsAt,
+        startMs = lane.startMs,
+        timeMs = lane.timeMs,
+        curve = lane.curve,
+        settingsAt = lane.settingsAt,
+        perHeadMs = perHeadMs,
+        order = orderName,
+        colourPath = lane.colourPath,
         startFrom = start?.let { TransitionSourceDto(it.target) },
         timeFrom = time?.let { TransitionSourceDto(it.target) },
         curveFrom = curve?.let { TransitionSourceDto(it.target) },
         settingsFrom = settings?.let { TransitionSourceDto(it.target) },
+        perHeadFrom = perHead?.let { TransitionSourceDto(it.target) },
+        orderFrom = order?.let { TransitionSourceDto(it.target) },
+        pathFrom = path?.let { TransitionSourceDto(it.target) },
     )
 
     private companion object {
         val NO_RIG = object : TransitionPlan.Rig {
+            override val fixtures: List<String> = emptyList()
             override fun membersOf(group: String): Set<String> = emptySet()
+            override fun elementsOf(fixture: String): List<String> = emptyList()
             override fun parentOf(key: String): String? = null
         }
     }
@@ -591,23 +604,32 @@ internal data class TransitionKindDto(
     /** The cue has a lane for the whole kind. */
     val own: Boolean,
     val times: TransitionTimesDto,
+    /** Where its heads start one after another, each one's place, in patch order: `perHeadMs` later a step. */
+    val steps: List<Int> = emptyList(),
     /** What changes, by group and fixture, and every target with a lane of its own. */
     val rows: List<TransitionRowDto> = emptyList(),
     /** On `FX_IN` and `FX_OUT`, the effects that come or go. */
     val fx: List<TransitionFxDto> = emptyList(),
 )
 
-/** When a lane runs, and which lane each field came from: absent for the cue's own. */
+/** When a lane's first head runs, and which lane each field came from: absent for the cue's own. */
 @Serializable
 internal data class TransitionTimesDto(
     val startMs: Long,
     val timeMs: Long,
     val curve: EasingCurve,
     val settingsAt: SettingsAt,
+    /** How much later each head starts than the one before it in [order], a `SpreadOrder`. */
+    val perHeadMs: Long,
+    val order: String,
+    val colourPath: ColourPath,
     val startFrom: TransitionSourceDto? = null,
     val timeFrom: TransitionSourceDto? = null,
     val curveFrom: TransitionSourceDto? = null,
     val settingsFrom: TransitionSourceDto? = null,
+    val perHeadFrom: TransitionSourceDto? = null,
+    val orderFrom: TransitionSourceDto? = null,
+    val pathFrom: TransitionSourceDto? = null,
 )
 
 /** A lane a field came from: its [target]'s, or the kind's with none. */
@@ -623,6 +645,8 @@ internal data class TransitionRowDto(
     /** The cue has a lane for exactly this. */
     val own: Boolean = false,
     val times: TransitionTimesDto,
+    /** Where the heads this row speaks for start one after another, each one's place, in the target's order. */
+    val steps: List<Int> = emptyList(),
     /** On a group, how many of its fixtures change, of how many it has. */
     val heads: Int? = null,
     val of: Int? = null,
@@ -651,6 +675,7 @@ internal data class TransitionChangeDto(
     val attribute: String,
     val name: String,
     val how: TransitionHow,
+    /** For the first head, where they start one after another. */
     val atMs: Long? = null,
     /** Absent where that cue sets none. */
     val from: TransitionValueDto? = null,

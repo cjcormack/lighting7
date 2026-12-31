@@ -1766,7 +1766,7 @@ Blind's staging and the routes are in `docs/cue-stacks-engineering.md` §"Scener
 When a cue transitions (outgoing → incoming), each attribute's Tier 4 contribution crossfades according to a per-category rule:
 
 - **Sliders** (`DIMMER`, `UV`, `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE`, `AMBER`, `WHITE`, `SPEED`): linear interpolation between outgoing and incoming values, weighted by fade progress. One that is a list, or that is fading into, out of or outside its normal range, steps half way instead (`SliderStep`): a Shehds' control mode, or a Robe's iris leaving a pulse. An iris at 0, open, is in its range.
-- **Colour** (`COLOUR`): linear interpolation in RGB space. HSV / LAB modes reserved for future.
+- **Colour** (`COLOUR`): linear interpolation in RGB space, unless the cue's Colour lane has a **colour path** (`crossColours`, `fx/ColourPaths.kt`). *Round the wheel* (`SHORT`) and *The other way round* (`LONG`) interpolate the hue, saturation and lightness of the RGB part, the hue by the shorter way round or the longer. White, amber and UV go straight. A grey end takes the other's hue, and a black or white one its saturation too, so black to blue is blue all the way up. Both ends are exact, and it is the same colour whichever cue is winning.
 - **Settings** (`SETTING`, `OTHER`): snap at 50% fade progress. Discrete enums don't interpolate.
 - **Position** (pan / tilt pair): linear pan / tilt, as a slider.
 - **Strobe** (`STROBE`, slider or setting): steps, by which side is lit (§"A strobe steps").
@@ -2062,7 +2062,7 @@ Setup: Cue A active, `colour = #FF0000` (red) on fixture F. Cue B most recently 
 - Resolver picks B (most recent activation).
 - Tier 4 output: blue.
 
-While cue B is fading in (weight = 0.6), the resolver linearly interpolates in RGB space between A and B: `(1 - 0.6) · (255, 0, 0) + 0.6 · (0, 0, 255)` = `(102, 0, 153)` — fades through purple. Once B is fully in, output is pure blue.
+While cue B is fading in (weight = 0.6), the resolver, with no colour path, linearly interpolates in RGB space between A and B: `(1 - 0.6) · (255, 0, 0) + 0.6 · (0, 0, 255)` = `(102, 0, 153)` — fades through purple. Once B is fully in, output is pure blue.
 
 ### Example 5 — busk over a cue, then clear with a fade
 

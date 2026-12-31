@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.fixture.FixtureTypeRegistry
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TransitionKind.BEAM
@@ -201,6 +202,56 @@ class CueAssignmentResolverLanesTest {
         )
         assertEquals(listOf(200, 200, 200, 200), go.levels(HEX, "dimmer", 0, 1_000, 3_000, 5_000))
         assertEquals(listOf(200, 100, 0), go.levels(ORBIT, "dimmer", 0, 1_000, 2_000))
+    }
+
+    // ─── The colour path ─────────────────────────────────────────────────────────────────────
+
+    private fun crossing(head: String, from: String, to: String, path: ColourPath, group: Int? = null) = Go(
+        rows(1, head, mapOf("rgbColour" to from)).map { it.copy(replaceGroup = group) },
+        rows(2, head, mapOf("rgbColour" to to)).map { it.copy(replaceGroup = group) },
+        emptyList(), TransitionLaneDto(COLOUR, startMs = 500, timeMs = 2_000, colourPath = path),
+    )
+
+    @Test
+    fun `a colour crosses by its lane's path, exact at both ends, on a head with a dimmer or none`() {
+        val half = mapOf(ColourPath.STRAIGHT to listOf(127, 64, 127), ColourPath.SHORT to listOf(255, 0, 191), ColourPath.LONG to listOf(0, 255, 64))
+        for ((path, middle) in half) for (head in listOf(HEX, STRIP)) for (group in listOf(null, 9)) {
+            val go = crossing(head, "#0000ff", "#ff8000", path, group)
+            val what = "$path on $head, group $group"
+            assertEquals(listOf(0, 0, 255), go.colour(500, head), what)
+            for ((expected, got) in middle.zip(go.colour(1_500, head))) assertTrue(expected - got in -1..1, "$what: ${go.colour(1_500, head)}")
+            assertEquals(listOf(255, 128, 0), go.colour(2_500, head), what)
+        }
+    }
+
+    @Test
+    fun `a colour going round the wheel does not jump where the cue coming in takes over`() {
+        for (path in listOf(ColourPath.SHORT, ColourPath.LONG)) for (group in listOf(null, 9)) {
+            val go = crossing(HEX, "#ff0000", "#00ffff", path, group)
+            var last = go.colour(500, HEX)
+            for (ms in 510L..2_500 step 10) {
+                val now = go.colour(ms, HEX)
+                assertTrue(now.zip(last).all { (a, b) -> a - b in -9..9 }, "$path, group $group: $last to $now at $ms ms")
+                last = now
+            }
+        }
+    }
+
+    @Test
+    fun `a head with no dimmer comes out of black in the colour it is going to`() {
+        val lane = TransitionLaneDto(UP, timeMs = 2_000, colourPath = ColourPath.SHORT)
+        val go = go(STRIP, mapOf("rgbColour" to "#000000"), mapOf("rgbColour" to "#0000c8"), lane)
+        assertEquals(listOf(0, 0, 100), go.colour(1_000, STRIP))
+        assertEquals(listOf(0, 0, 100), go(STRIP, emptyMap(), mapOf("rgbColour" to "#0000c8"), lane).colour(1_000, STRIP))
+    }
+
+    @Test
+    fun `white goes straight beside a colour going round, and a colour wheel's slot steps`() {
+        val lane = TransitionLaneDto(COLOUR, timeMs = 2_000, colourPath = ColourPath.LONG)
+        val white = go(HEX, mapOf("rgbColour" to "#0000ff", "white" to "0"), mapOf("rgbColour" to "#ff8000", "white" to "200"), lane)
+        assertEquals(listOf(50, 100, 150), white.levels(HEX, "white", 500, 1_000, 1_500))
+        val wheel = go(SPOT, mapOf("colourWheel" to "0"), mapOf("colourWheel" to "20"), lane)
+        assertEquals(1_000, changesAt(wheel, SPOT, "colourWheel", 20))
     }
 
     // ─── What steps (D6) ─────────────────────────────────────────────────────────────────────

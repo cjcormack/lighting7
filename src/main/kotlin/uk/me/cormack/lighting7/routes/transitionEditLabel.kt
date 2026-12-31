@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.cueGoLabel
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueStack
@@ -78,8 +79,24 @@ private fun fieldsChanged(old: TransitionLaneDto, now: TransitionLaneDto): Strin
             SettingsAt.END -> "changes settings at the end"
             null -> "changes settings with the cue"
         },
+        if (old.perHeadMs == now.perHeadMs) null else when (val later = now.perHeadMs) {
+            null -> "uses the cue's time between heads"
+            0L -> "starts every head together"
+            else -> "starts each head ${secondsOf(later)} later"
+        },
+        if (old.order == now.order) null else now.order?.let { "goes in ${orderWords(it)} order" } ?: "goes in the cue's order",
+        if (old.colourPath == now.colourPath) null else when (now.colourPath) {
+            ColourPath.STRAIGHT -> "crosses straight"
+            ColourPath.SHORT -> "crosses round the wheel"
+            ColourPath.LONG -> "crosses the other way round the wheel"
+            null -> "crosses colours as the cue does"
+        },
     ).joinToString(", ").ifEmpty { "changed" }
 }
+
+/** An order as its menu names it: *Centre out*. */
+private fun orderWords(order: String): String =
+    if (order == "POSITIONAL") "Position" else order.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 
 /** A curve as its menu names it: *Sine In/Out*. */
 private fun wordsOf(curve: EasingCurve): String = when (curve) {

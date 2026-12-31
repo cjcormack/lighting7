@@ -187,6 +187,10 @@ class CueStackTimelineHistoryTest : RouteIntegrationTest() {
         assertEquals("Q13: Colour starts at 1.5s", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","startMs":1500}]}"""))
         assertEquals("Q13: Colour runs from 2s to 5.25s", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","startMs":2000,"timeMs":3250}]}"""))
         assertEquals("Q13: Intensity up · $hexName is on Sine In/Out", labelOf("transitionSet", """{"lanes":[{"kind":"UP","target":{"type":"fixture","key":"hex-1"},"curve":"SINE_IN_OUT"}]}"""))
+        val rolls = """{"kind":"POSITION","perHeadMs":400,"order":"CENTRE_OUT"}"""
+        assertEquals("Q13: Position starts each head 0.4s later, goes in Centre out order", labelOf("transitionSet", """{"lanes":[$rolls]}"""))
+        assertEquals("Q13: Position uses the cue's", labelOf("transitionClear", """{"kind":"POSITION"}"""))
+        assertEquals("Q13: Colour crosses round the wheel", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","startMs":2000,"timeMs":3250,"colourPath":"SHORT"}]}"""))
         assertEquals("Q13: 2 lanes changed", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","timeMs":1000},{"kind":"BEAM","settingsAt":"END"}]}"""))
         assertEquals("Q13: Beam uses the cue's", labelOf("transitionClear", """{"kind":"BEAM"}"""))
         assertEquals("Q13: Every lane uses the cue's", labelOf("transitionClear", "{}"))

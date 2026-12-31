@@ -584,7 +584,7 @@ class CueStackManager(
         val releasing = if (useCrossfade && operator && stackGo.isPlayhead) heldUntilPlayheadGo() - stackId else emptySet()
         val plan = if (!incomingFades && !outgoingFades && releasing.isEmpty()) null else {
             transitionPlan(
-                state, cueData, outgoingCueId, arrives = incomingFades, releasing,
+                state, stackId, entryId, cueData, outgoingCueId, arrives = incomingFades, releasing,
                 movesFx = fxGoOn || incoming.fadingFx > 0 || (outgoing?.fadingFx ?: 0) > 0 || leavingFx.isNotEmpty(),
             )
         }
@@ -649,10 +649,19 @@ class CueStackManager(
     }
 
     /**
-     * The lanes a GO onto [cue], whose rows are published, plays against [outgoingCueId]'s, null where it has none.
+     * The lanes [stackId]'s GO onto [entryId]'s [cue], whose rows are published, plays against [outgoingCueId]'s, null where it has none.
      * [arrives] is false when the cue was already up. [releasing] are the stacks the GO is about to let go of ([releaseHeldForPlayheadGo]).
      */
-    private fun transitionPlan(state: State, cue: CueApplyData, outgoingCueId: Int?, arrives: Boolean, releasing: Set<Int>, movesFx: Boolean): TransitionPlan? {
+    private fun transitionPlan(
+        state: State,
+        stackId: Int,
+        entryId: Int,
+        cue: CueApplyData,
+        outgoingCueId: Int?,
+        arrives: Boolean,
+        releasing: Set<Int>,
+        movesFx: Boolean,
+    ): TransitionPlan? {
         if (!TransitionPlan.plays(cue.transition)) return null
         val cueLayer = fxEngine.cueLayer
         val releasedCueIds = releasing.flatMapTo(HashSet()) { stackId ->
@@ -672,8 +681,10 @@ class CueStackManager(
                 arrives = arrives,
                 movesFx = movesFx,
                 releasesFx = releasedCueIds.any { fxEngine.cueFx(it).isNotEmpty() || fxEngine.leavingCueFx(it).isNotEmpty() },
+                landed = moveInDark?.landedBy(stackId, entryId, cue.cueId).orEmpty(),
             ),
             TransitionPlan.Rig.of(state.show.fixtures),
+            cue.transitionSeed,
         )
     }
 
