@@ -126,8 +126,7 @@ A GO reads them with the layer and FX rows it already reads, so it makes no more
   on both builds.
 - **After-panto sessions 9 and 11** change the Controls column and group rows. Session 1 here keeps both
   working in *All* and *Yours*, in whatever form they have on `main`.
-- **`FU-FE-SHARED-LOOK-EDIT-GUARD`** in [`followups.md`](followups.md#fu-fe-shared-look-edit-guard) is session
-  2's (D6).
+- **`FU-FE-SHARED-LOOK-EDIT-GUARD`** in [`followups.md`](followups.md#completed) is session 2's (D6).
 
 ## 5. Implementation: five sessions
 
@@ -142,8 +141,8 @@ before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | One editable grid | in review | `t3/looks-in-cues-session-1-one-editable` | | |
-| 2 | Put into the Look | planned | | | |
+| 1 | One editable grid | in review | `t3/looks-in-cues-session-1-one-editable` | [#662](https://github.com/cjcormack/lighting7/pull/662) | `4327c5df9` |
+| 2 | Put into the Look | in review | `t3/looks-in-cues-session-2-put-into-the` | | |
 | 3 | A level on each Look | planned | | | |
 | 4 | A Look's FX in one cue | planned | | | |
 | 5 | The same change in other cues | planned | | | |
@@ -204,7 +203,7 @@ Takes D3 to D6, D9, P16, D11's part of D3, and `FU-FE-SHARED-LOOK-EDIT-GUARD`.
   `docs/mcp-engineering.md`, `docs/undo-engineering.md` if it needs a rule of its own,
   `frontend/docs/ui-programmer.md`, `frontend/docs/ui-show.md`; the Completed row for
   `FU-FE-SHARED-LOOK-EDIT-GUARD`.
-- **Checks:** `routes.*`, `fx.*`, `history.*` and `ai.*`; `npm run check:quick`.
+- **Checks:** `routes.*`, `fx.*`, `history.*`, `ai.*` and `mcp.*`, which holds the tool tests; `npm run check:quick`.
 
 ### Session 3 — A level on each Look
 

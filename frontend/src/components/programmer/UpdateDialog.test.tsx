@@ -132,6 +132,20 @@ describe('UpdateDialog mask', () => {
     expect(toast.warning).not.toHaveBeenCalled()
   })
 
+  it('counts the cues an included Look’s Update would change, on a preview that writes nothing', async () => {
+    const lookTarget = { kind: 'LOOK', lookId: 12, lookName: 'Set — Market' } as unknown as IncludedTarget
+    const cue = { cueId: 3, cueName: 'Storm', cueNumber: '3', running: false, values: 2, keptByOwn: false, keptByLayers: [] }
+    answer.current = () => ({
+      ...checklist([]),
+      lookImpact: { lookId: 12, lookName: 'Set — Market', changed: [cue], kept: [] },
+    })
+    render(<UpdateDialog open onOpenChange={() => {}} projectId={6} includeTarget={lookTarget} />)
+    expect(await screen.findByText('1 cue changes.')).toBeTruthy()
+    expect(screen.getByText('Storm')).toBeTruthy()
+    expect(update.mock.calls.map(([body]) => body)).toEqual([{ projectId: 6, preview: true, mask: undefined }])
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled()
+  })
+
   it('closes and says so when an Update into an included Look writes nothing (Mode A)', async () => {
     const onOpenChange = vi.fn()
     const lookTarget = { kind: 'LOOK', lookId: 12, lookName: 'Set — Market' } as unknown as IncludedTarget

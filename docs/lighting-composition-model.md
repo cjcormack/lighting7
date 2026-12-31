@@ -1583,6 +1583,43 @@ match.
 A reference whose Look stops covering it keeps its last resolved value rather than vanishing; a
 disappearing programmer entry mid-show is worse than a stale one the sheet marks broken.
 
+**Every way of writing a Look counts the cues it reaches** (`routes/lookImpact.kt`). Each cue layering
+the Look is cooked twice by the builder a GO runs, with the Look as it stands and as the write leaves
+it, every timed layer counted as fired. A value that ends up different puts the cue in `changed`,
+`running` where it is on stage and so moves at once. A value the write moves and the cue does not
+show puts it in `kept`, saying whether its own values or which higher layers hide it. A cue changed on
+one head and holding its own on another is in both. The Look as the write leaves it is the real write
+run in a transaction, read and rolled back, so the count cannot disagree with what is then stored. The
+cue the operator is in is left out by `exceptCueId`. `harden` moves nothing, so it is not counted.
+
+#### Put into the Look
+
+*Put into the Look* moves an own value into the Look beneath it, for every cue using that Look
+(`routes/lookPut.kt`), on the programmer or on a stored cue. **Nothing moves where you are.** That is
+checked and not assumed: the cue, or the programmer, is cooked from the written Look with the own values
+gone, and any head that would show something else refuses the lot (`WOULD_MOVE`).
+
+- **It is planned, then done.** The first call answers the Looks and their counts with a token, or the
+  refusals. The second carries the token; the desk plans again, and writes only if the plan is the same.
+  Otherwise it answers the new plan, `stale`.
+- **The top Look setting the value takes it.** Values on several Looks go to each, counted apart. One no
+  Look there sets is `unset`, with the Looks it can be added to.
+- **It is refused, with its reason,** where the Look could not show the value alone: nothing of your own
+  there (`NOTHING_OWN`), no Look in the cue (`NO_LOOK`), a chosen Look not in it (`LOOK_NOT_HERE`), a
+  higher layer over it (`UNDER_LAYER`, which names the layer; a palette's layer is never written to), a
+  layer that masks the attribute, blends it, is not at full or fires later (`LAYER_MASK`, `LAYER_BLEND`,
+  `LAYER_AMOUNT`, `LAYER_TIMED`), a value that would still be your own afterwards (`STAYS_OWN`), or a
+  running FX that would start to show, or stop showing, once the own value goes (`FX_SHOWS`). One refused
+  value refuses every value.
+- **A group's row stays one row** where every member ends on the same value; otherwise the heads that
+  differ get rows of their own.
+- **In a stored cue** the Look and the cue's rows are one write, and one undo. The value's own fade goes
+  with its row, and the Look's applies.
+- **In the programmer** the Look is written and republished before the own values are released, so the
+  stage never shows the value between. The included cue's own rows go when Update next writes it. The Look
+  is the show's history and the release a programmer step, as for *Make layer*: the first ⌘Z puts the own
+  values back, the second the Look.
+
 ### What replaced the positional palette
 
 There used to be an ordered-colour-list palette here, referenced positionally as `P1` / `P2` / `P*`

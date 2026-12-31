@@ -237,6 +237,8 @@ lists, the request, what its answer says, and what else it moves.
 | Busk pages, pads and the busk rig; cue slots; the Prompt Book's cover pages, marks and bookmarks; a Timeline's rig columns; a Look's set | They have their own drawing, older than the queue: most draw at once and go back on a refusal. One the desk does not answer is not held or sent again |
 | Publishing, updating, extracting, attaching or detaching a venue | One operation over the whole rig, whose result the desk works out |
 | A Look's contents from the programmer; *Copy the values*; *Update* | What is saved is what the rig shows |
+| *Put into the Look…* | Only the desk can say which cues it changes, so its dialog waits for the plan. In the cue editor the plan is asked behind the queue and the write goes through it |
+| The first edit to a focused Look, and to the scenery in a Look's sheet | It is held until the desk has counted the other cues using it and the operator has said to change them |
 | The programmer, a live tempo, a follower's ratio on the busk speed rail, a press, a GO | They are the show's output, never drawn before the desk's word (P1) |
 | MIDI surface bindings | Out of the plan's scope |
 

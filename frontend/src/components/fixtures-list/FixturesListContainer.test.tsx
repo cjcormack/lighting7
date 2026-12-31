@@ -202,6 +202,14 @@ vi.mock('./SelectionToolbar', () => ({
 vi.mock('../sheet/CellSelectionActions', () => ({
   CellSelectionActions: () => <span data-testid="cell-verbs" />,
 }))
+/** What *Put into the Look…* was opened over. */
+const putting = vi.hoisted(() => ({ values: null as null | readonly unknown[] }))
+vi.mock('../programmer/ProgrammerPutIntoLook', () => ({
+  ProgrammerPutIntoLook: ({ values }: { values: readonly unknown[] | null }) => {
+    putting.values = values
+    return null
+  },
+}))
 vi.mock('./SpreadPopover', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./SpreadPopover')>()),
   SpreadPopover: ({ seed, columns }: { seed?: { key: number } | null; columns?: readonly { col: string; targets: readonly { key: string }[] }[] }) => (
@@ -277,6 +285,7 @@ const table = vi.hoisted(() => ({
   /** The scroller's own empty-space clear, which passes no event. */
   backgroundClear: null as (() => void) | null,
   backToLook: null as ((row: Row, col: ColumnKey) => void) | null,
+  putIntoLook: null as ((row: Row, col: ColumnKey) => void) | null,
   cellCommit: null as ((row: Row, col: ColumnKey, commit: CellCommit) => void) | null,
   /** The *Add* latch the container handed the table's marquee. */
   addLatch: undefined as boolean | undefined,
@@ -288,6 +297,7 @@ vi.mock('./FixturesTable', () => ({
     onBeginCellEdit: (row: Row, col: ColumnKey, event?: CellClickEvent) => void
     onCellCommit: (row: Row, col: ColumnKey, commit: CellCommit) => void
     onBackToLook?: (row: Row, col: ColumnKey) => void
+    onPutIntoLook?: (row: Row, col: ColumnKey) => void
     onRowClick: (id: RowId, e: React.MouseEvent) => void
     onToggleExpand: (row: Row, options?: { level?: boolean }) => void
     onBackgroundClick?: (event?: CellClickEvent) => void
@@ -303,6 +313,7 @@ vi.mock('./FixturesTable', () => ({
     table.beginCellEdit = props.onBeginCellEdit
     table.cellCommit = props.onCellCommit
     table.backToLook = props.onBackToLook ?? null
+    table.putIntoLook = props.onPutIntoLook ?? null
     table.rowClick = props.onRowClick
     table.backgroundClear = () => props.onBackgroundClick?.()
     table.addLatch = props.addLatch
@@ -1106,6 +1117,40 @@ describe('own values over a Look on the programmer', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true })
     act(() => table.backToLook!(table.rows[0], 'dimmer'))
     expect(writes.cleared).toEqual(['a·dimmer'])
+  })
+
+  it('Put into the Look takes the selection’s own values, over a Look or not, and no Look’s own', () => {
+    held.entries.set('a·dimmer', { value: '140', owner: 'web', layer: look })
+    held.entries.set('d·dimmer', layerOnly)
+    const looksGrid = () => (
+      <FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership holdsLooks renderToolbar={programmerToolbar} />
+    )
+    render(looksGrid())
+    const dimmerOf = (key: string) => ({ targetType: 'fixture', targetKey: key, attribute: 'dimmer' })
+    const rowOf = (key: string) => table.rows.find((row) => row.id === `fixture:${key}`)!
+    act(() => table.putIntoLook!(rowOf('a'), 'dimmer'))
+    expect(putting.values).toEqual([dimmerOf('a')])
+    act(() => table.putIntoLook!(rowOf('d'), 'dimmer'))
+    expect(putting.values).toEqual([dimmerOf('a')])
+    expect(toast.info).toHaveBeenCalledWith('Nothing of your own here to put into a Look')
+    cleanup()
+
+    // The bar's button, over the selected heads' every column.
+    held.entries.set('d·dimmer', { value: '10', owner: 'web' })
+    rowSelection.ids = new Set(['fixture:a', 'fixture:d'])
+    render(looksGrid())
+    fireEvent.click(screen.getByRole('button', { name: 'Put into the Look' }))
+    expect(putting.values).toEqual([dimmerOf('a'), dimmerOf('d')])
+    expect(writes.cleared).toEqual([])
+  })
+
+  it('offers no Put into the Look with no Look in the programmer, or while a layer is focused', () => {
+    render(grid())
+    expect(table.putIntoLook).toBeNull()
+    cleanup()
+    programmerScope.value = { kind: 'layer', layerId: 4 } as ProgrammerScope
+    render(<FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership holdsLooks />)
+    expect(table.putIntoLook).toBeNull()
   })
 })
 

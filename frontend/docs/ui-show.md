@@ -503,7 +503,10 @@ the marquee, the double click, Set · Clear · Fan — under an
   group's own row has no *Back to the Look*: the row to take off is the group's, and ⌫ there says so. Nor has
   a head's own row over its group's, which goes back to the group's row (the hover names it), nor a group's
   row over a Look that sets only some of its heads (*Whole Stage has 75% on 1 of 4 heads*), since the row
-  goes whole. **A group's own row is
+  goes whole. ***Put into the Look…*** is beside it and on the selection bar, as on the programmer
+  (`ui-programmer.md` §"The programmer's scoped grid"), where the cue holds a Look: the Look and the cue's
+  rows change in one save and one Undo, which stays the put's own after a later save. It takes the row the cell is, so a head showing its group's row says
+  to do it from the group's, and the Timeline's rig popover, whose saves are the Timeline's, does not offer it. **A group's own row is
   drawn on the group's row** and its members read it through the group unless a fixture row of their
   own beats it; cells a row cannot take are blank, as on the programmer.
 - **The rows** (D14): every head an own row or a layer reaches, in rig order (the raw fixture list's

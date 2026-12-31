@@ -13,6 +13,16 @@ const RESULT = {
   skipped: [], programmerKeysRefreshed: 0, cuesRepublished: [], sceneryWritten: 0, sceneryRemoved: 0,
 } as unknown as RecordLookResponse
 const recordLook = vi.fn((_: unknown) => ({ unwrap: () => Promise.resolve(RESULT) }))
+const cue = (name: string, over: object) => ({ cueId: 3, cueName: name, cueNumber: '3', running: false, values: 1, keptByOwn: false, keptByLayers: [], ...over })
+const countCues = vi.fn((_: unknown) => ({
+  unwrap: () =>
+    Promise.resolve({
+      lookId: 12,
+      lookName: 'Night',
+      changed: [cue('Storm', { running: true })],
+      kept: [cue('Calm', { cueId: 4, keptByOwn: true })],
+    }),
+}))
 const readSelectionMask = vi.fn((): string[] | null => null)
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
@@ -28,6 +38,7 @@ vi.mock('./useLocalFamilyCounts', () => ({ useLocalFamilyCounts: () => undefined
 vi.mock('@/hooks/useWindowMaskReader', () => ({ useWindowMaskReader: () => readSelectionMask }))
 vi.mock('@/store/programmerOps', () => ({
   useRecordLookMutation: () => [recordLook, { isLoading: false, error: undefined, reset: () => {} }],
+  useRecordLookImpactMutation: () => [countCues],
 }))
 
 import { toast } from 'sonner'
@@ -88,6 +99,22 @@ describe('Record look', () => {
     expect(screen.getByRole('switch', { name: 'All attributes' })).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(recordLook).toHaveBeenCalled())
     expect(recordLook.mock.calls[0][0]).toMatchObject({ mask: undefined, mode: 'CREATE' })
+  })
+
+  it('counts the cues recording into a Look would change, before Record is pressed', async () => {
+    render(<RecordLookSheet open onOpenChange={() => {}} projectId={6} targetLookId={12} />)
+    expect(await screen.findByText('1 cue changes, and it is running now. 1 keeps what it has.')).toBeTruthy()
+    expect(screen.getByText('Storm')).toBeTruthy()
+    expect(screen.getByText('its own values')).toBeTruthy()
+    expect(countCues).toHaveBeenCalledTimes(1)
+    expect(countCues.mock.calls[0][0]).toMatchObject({ projectId: 6, mode: 'MERGE', lookId: 12 })
+    expect(recordLook).not.toHaveBeenCalled()
+  })
+
+  it('counts nothing for a new Look', () => {
+    render(<RecordLookSheet open onOpenChange={() => {}} projectId={6} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Night' } })
+    expect(screen.queryByText(/Counting the cues/)).toBeNull()
   })
 
   it('opens on Merge into the Look it is given', async () => {

@@ -24,7 +24,7 @@ const press = vi.fn(async () => 'on' as const)
 const pairs: PressPair[] = []
 /** A focused Look layer, where a test says so: `usePress` lands there, and the effects arm absorbs. */
 const focus = vi.hoisted(() => ({
-  look: null as null | { projectId: number; lookId: number; lookName: string },
+  look: null as null | { projectId: number; lookId: number; lookName: string; absorbFx: (fxIds: number[]) => Promise<string> },
   /** The cue editor, where a test says so: presses write the cue (`PressCue`). */
   cue: null as null | { cueLabel: string; layered: ReadonlySet<string>; pickFx: (effect: unknown, replacing: unknown) => Promise<boolean> },
 }))
@@ -48,14 +48,17 @@ vi.mock('@/hooks/usePress', () => ({
 vi.mock('@/store/palettes', () => ({
   usePaletteListQuery: () => ({ data: library }),
 }))
-const absorb = vi.hoisted(() => vi.fn((_args: unknown) => ({ unwrap: () => Promise.resolve() })))
-vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: looks }), useAbsorbLookFxMutation: () => [absorb] }))
+vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: looks }) }))
+/** The focused Look's absorb, and the FX taken off again where its question was cancelled. */
+const absorb = vi.hoisted(() => vi.fn(async (_fxIds: number[]): Promise<string> => 'absorbed'))
+const removeFx = vi.hoisted(() => vi.fn())
 const stopFx = vi.hoisted(() => vi.fn())
 vi.mock('@/components/fx/useFxControls', () => ({ useStopFx: () => stopFx }))
 const fxWire = vi.hoisted(() => ({ active: [] as unknown[] }))
 vi.mock('@/store/fixtureFx', () => ({
   useActiveFxQuery: () => ({ data: fxWire.active }),
   useFxLibraryQuery: () => ({ data: [] }),
+  useRemoveFxMutation: () => [removeFx],
 }))
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [] }) }))
 vi.mock('@/hooks/useFixtureLookup', () => ({
@@ -292,6 +295,7 @@ beforeEach(() => {
   focus.cue = null
   fxPicker.mockClear()
   absorb.mockClear()
+  removeFx.mockClear()
   stopFx.mockClear()
   fxWire.active = []
   holders.attributes = new Set()
@@ -628,19 +632,19 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('in a focused Look starts on /fx/add and absorbs the effect it ends on, once, when it closes', () => {
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     const { rerender } = render(picker({ library: 'fx', pair: MASKED }))
     expect(fxPicker).toHaveBeenLastCalledWith(expect.objectContaining({ press: undefined }))
     fireEvent.click(panel().querySelector('[data-fx-picker]')!)
     rerender(picker({ library: 'fx', pair: MASKED, open: false }))
     expect(absorb).toHaveBeenCalledTimes(1)
-    expect(absorb).toHaveBeenCalledWith({ projectId: 1, lookId: 9, fxIds: [77] })
+    expect(absorb).toHaveBeenCalledWith([77])
     cleanup()
     expect(absorb).toHaveBeenCalledTimes(1)
   })
 
   it('stops the auditioned effect from its editor’s ×, and then absorbs nothing', () => {
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     fxWire.active = [{ id: 77, fxType: 'Pulse', attribute: 'dimmer' }]
     const { rerender } = render(picker({ library: 'fx', pair: MASKED }))
     fireEvent.click(panel().querySelector('[data-fx-picker]')!)
@@ -790,7 +794,7 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('in a focused Look absorbs every FX the session started, on every selection, and a failed start forgets none', () => {
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     const HEX_2: PressPair = { ...MASKED, targets: [{ type: 'fixture', key: 'hex-2' }] }
     const { rerender } = render(picker({ library: 'fx', pair: MASKED }))
     fireEvent.click(panel().querySelector('[data-fx-picker]')!)
@@ -801,7 +805,7 @@ describe('ApplyPicker — effects', () => {
     expect(fxPicker.mock.lastCall![0].current).toEqual(expect.objectContaining({ fxId: 77 }))
     rerender(picker({ library: 'fx', pair: MASKED, open: false }))
     expect(absorb).toHaveBeenCalledTimes(1)
-    expect(absorb).toHaveBeenCalledWith({ projectId: 1, lookId: 9, fxIds: [77, 78] })
+    expect(absorb).toHaveBeenCalledWith([77, 78])
   })
 
   it('asks from Set’s *+ FX …* band too, a door that passes nothing: the page decides', async () => {
@@ -822,7 +826,7 @@ describe('ApplyPicker — effects', () => {
     expect(fxPicker.mock.lastCall![0].press).toEqual({ projectId: 1, families: ['COLOUR'] })
     cleanup()
     programmerScope.value = { kind: 'layer' }
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     render(picker({ library: 'fx', pair: MASKED }))
     act(() => fxPicker.mock.lastCall![0].onLanding(['uv']))
     expect(within(panel()).queryByRole('radio', { name: 'Stack' })).toBeNull()
@@ -859,10 +863,25 @@ describe('ApplyPicker — effects', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(panel().querySelector('[data-fx-picker]')!.closest('[hidden]')).toBeNull()
     cleanup()
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     render(picker({ library: 'fx', pair: MASKED, editOnStart: true, onOpenInEditor: vi.fn() }))
     fireEvent.click(panel().querySelector('[data-fx-picker]')!)
     expect(within(panel()).queryByRole('button', { name: 'Open in FX editor' })).toBeNull()
+  })
+
+  it.each([
+    ['cancel', 1],
+    ['refused', 1],
+    ['keep', 0],
+  ])('on %s to the question about the other cues, takes %i of the FX it started off again', async (answer, removed) => {
+    absorb.mockResolvedValueOnce(answer)
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
+    const { rerender } = render(picker({ library: 'fx', pair: MASKED }))
+    fireEvent.click(panel().querySelector('[data-fx-picker]')!)
+    rerender(picker({ library: 'fx', pair: MASKED, open: false }))
+    await act(() => Promise.resolve())
+    expect(absorb).toHaveBeenCalledWith([77])
+    expect(removeFx).toHaveBeenCalledTimes(removed)
   })
 
   it('absorbs nothing on the programmer, or when nothing was started', () => {
@@ -870,7 +889,7 @@ describe('ApplyPicker — effects', () => {
     fireEvent.click(panel().querySelector('[data-fx-picker]')!)
     rerender(picker({ library: 'fx', pair: MASKED, open: false }))
     unmount()
-    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash' }
+    focus.look = { projectId: 1, lookId: 9, lookName: 'Warm wash', absorbFx: absorb }
     render(picker({ library: 'fx', pair: MASKED })).unmount()
     expect(absorb).not.toHaveBeenCalled()
   })

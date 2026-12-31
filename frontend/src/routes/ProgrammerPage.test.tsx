@@ -148,6 +148,11 @@ vi.mock('@/store/looks', () => ({
   useLookQuery: () => ({ data: undefined, isSuccess: false }),
   useSaveLookMutation: () => [vi.fn()],
   usePressLookMutation: () => [vi.fn()],
+  useAbsorbLookFxMutation: () => [vi.fn()],
+  useLookImpactMutation: () => [vi.fn()],
+  usePressLookImpactMutation: () => [vi.fn()],
+  useAbsorbLookFxImpactMutation: () => [vi.fn()],
+  useLookSceneryImpactMutation: () => [vi.fn()],
 }))
 // Same reason as `@/store/looks` above, for `FocusedPaletteLayerProvider`: `skip` stops the
 // *request*, not the hook, so the query still reaches for the store.

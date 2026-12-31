@@ -47,6 +47,7 @@ vi.mock('./ProgrammerTableTabs', () => ({
 }))
 vi.mock('./SelectionBar', () => ({ SelectionBar: () => null }))
 vi.mock('./LayerRowNotices', () => ({ LayerRowNotices: () => null }))
+vi.mock('@/store/programmer', () => ({ useProgrammerLayersQuery: () => ({ data: [] }) }))
 vi.mock('./LookRowStore', () => ({ useLookRowStore: () => null }))
 vi.mock('./ProgrammerScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ProgrammerScope')>()),

@@ -5,7 +5,8 @@ import type { CoveredLayer, HeadValue } from '@/components/fixtures-list/scopedC
 import { useDispatch } from 'react-redux'
 import type { store } from '@/store'
 import { cuesApi, fetchLatestCue, useHardenCueMutation, usePatchProjectCueMutation, usePressCueLayerMutation, useProjectCueCookedQuery, useProjectCueQuery } from '@/store/cues'
-import type { HardenResponse } from '@/api/looksApi'
+import { usePutCueIntoLookMutation } from '@/store/looks'
+import type { HardenResponse, PutIntoLookRequest, PutIntoLookResponse } from '@/api/looksApi'
 import { PressCueContext, type PressCue } from '@/components/press/pressCue'
 import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
@@ -33,11 +34,12 @@ import {
 } from './cueRowDraft'
 import { appendItem, replaceAt } from './cueListEdits'
 import { lastIndexOfDraft } from '@/components/fx/draftFx'
-import { SaveDropped, sendOutcome, type Comparison, type Sent } from '@/lib/saveQueue'
+import { SaveDropped, saveQueue, saveWords, sendOutcome, type Comparison, type Sent } from '@/lib/saveQueue'
 import { sentValues } from '@/lib/saveQueue/sentValues'
 import { gestureOf, queueCueSave } from './queuedCueSave'
 import type { PaletteReference } from '@/api/paletteReference'
 import { onHistoryMoved, undoHistoryRequests } from '@/components/history/historyActions'
+import { putNote } from '@/components/looks/PutIntoLookDialog'
 
 /**
  * What one save changed, for its Undo: the rows' keys and the lists it wrote, in the toast's words.
@@ -150,6 +152,12 @@ export interface CueRowStoreValue {
    * it was refused or did not land.
    */
   hardenRows: (rowUuids: string[] | undefined) => Promise<HardenResponse | null>
+  /**
+   * *Put into the Look*: what is pending lands first; then the desk's plan, or, given its token, the
+   * Looks and the cue's own rows in one write, which is the editor's Undo. Rejects with why not. Null
+   * where the cue holds no Look, or the host has its own write door.
+   */
+  putIntoLook: ((request: PutIntoLookRequest) => Promise<PutIntoLookResponse>) | null
 }
 
 /** One own row of the cue's that follows a palette. */
@@ -218,6 +226,7 @@ export function CueRowStoreProvider({
   const [patchCue] = usePatchProjectCueMutation()
   const [pressCueLayer] = usePressCueLayerMutation()
   const [hardenCue] = useHardenCueMutation()
+  const [putCue] = usePutCueIntoLookMutation()
   const dispatch = useDispatch<typeof store.dispatch>()
   const [saveState, setSaveState] = useState<CueRowSaveState>('clean')
   const [canUndo, setCanUndo] = useState(false)
@@ -601,6 +610,36 @@ export function CueRowStoreProvider({
     [entry, enqueue, hardenCue, holdUndo],
   )
 
+  const putIntoLook = useCallback(
+    async (request: PutIntoLookRequest): Promise<PutIntoLookResponse> => {
+      flushRef.current()
+      const args = { projectId: argsRef.current.projectId, cueId: entry.cueId }
+      if (request.token == null) {
+        const plan = await saveQueue.after(() => saveQueue.request(() => putCue({ ...args, ...request }).unwrap()))
+        if (plan == null) throw new Error(saveWords(saveQueue.getSnapshot()) ?? 'The desk is not answering')
+        return plan
+      }
+      const result = await enqueue<PutIntoLookResponse>(
+        () => ({ send: (changeId) => putCue({ ...args, changeId, ...request }), undo: { rows: { keys: [] } } }),
+        { what: 'values put into the Look', gesture: true },
+      )
+      if (result == null || !result.ok) throw new Error('Not put into the Look')
+      // Saved without its answer: it was done as it was planned.
+      const answer = result.answer ?? { applied: true, stale: false, looks: [], refusals: [] }
+      if (answer.applied) {
+        entry.draft.discardSaved()
+        const undone = `${labelRef.current} · ${wordsFor(result.undo)} put back`
+        // By its own requests: a later save has taken the editor's Undo.
+        const action = holdUndo(result)
+          ? { label: 'Undo', onClick: () => void undoHistoryRequests(args.projectId, result.requestIds, undone) }
+          : undefined
+        toast(`${labelRef.current} · ${putNote(answer)}`, { id: toastId, action })
+      }
+      return answer
+    },
+    [entry, enqueue, holdUndo, putCue, toastId],
+  )
+
   /** *Apply as values* in the cue: each literal an own row, as a cell commit lands one. */
   const landValues = useCallback<PressCue['landValues']>(
     (values) => {
@@ -735,6 +774,8 @@ export function CueRowStoreProvider({
     return { storedRows: rowsByKey, landedGroupRows: landed, referenceByUuid: byUuid }
   }, [assignments])
 
+  const hasLooks = cue?.layers.some((layer) => layer.source?.kind === 'LOOK') === true
+  const viaTimeline = timeline != null
   const value = useMemo<CueRowStoreValue>(() => {
     // The heads and own targets below read the draft's set entries; `draftShape` is what changes
     // when those do, so the memo is rebuilt then and not on every keystroke.
@@ -900,6 +941,7 @@ export function CueRowStoreProvider({
       flush,
       referenceRows,
       hardenRows,
+      putIntoLook: hasLooks && !viaTimeline ? putIntoLook : null,
     }
     // `saveState` is not read here: it rides its own context so a keystroke does not re-render
     // every row. `rows`/`assignments` stand for the cook and the cue; the draft is a stable object
@@ -932,6 +974,9 @@ export function CueRowStoreProvider({
     flush,
     referenceRows,
     hardenRows,
+    putIntoLook,
+    hasLooks,
+    viaTimeline,
   ])
 
   // Keyed on what the bands read, not on the cue: a value save refetches the cue, and every cell in

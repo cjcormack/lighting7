@@ -23,8 +23,8 @@ const calls = vi.hoisted(() => ({
 const answers = vi.hoisted(() => ({
   apply: { written: 1, skipped: [] } as Record<string, unknown>,
   look: { action: 'applied', fxCount: 0 } as Record<string, unknown>,
-  absorbOk: true,
-  lookPress: { action: 'applied', look: { id: 9, rows: [] } } as Record<string, unknown> | null,
+  absorb: 'absorbed' as string,
+  lookPress: { action: 'applied', look: { id: 9, rows: [] } } as Record<string, unknown> | 'keep' | null,
   toggle: { action: 'applied', fxCount: 0 } as Record<string, unknown>,
 }))
 function mutation(spy: (args: unknown) => void, answer: () => unknown) {
@@ -42,12 +42,6 @@ vi.mock('@/store/palettes', () => ({
 vi.mock('@/store/looks', () => ({
   useApplyLookMutation: mutation(calls.applyLook, () => ({ written: 2, fxIds: [] })),
   useToggleLookMutation: mutation(calls.toggleLook, () => answers.look),
-  useAbsorbLookFxMutation: () => [
-    (args: unknown) => {
-      calls.absorb(args)
-      return { unwrap: () => (answers.absorbOk ? Promise.resolve({ absorbed: 1 }) : Promise.reject(new Error('409'))) }
-    },
-  ],
 }))
 vi.mock('@/store/fixtureFx', () => ({
   useRemoveFxMutation: mutation(calls.removeFx, () => undefined),
@@ -100,7 +94,7 @@ beforeEach(() => {
   for (const spy of Object.values(calls)) spy.mockClear()
   for (const spy of Object.values(toast)) spy.mockClear()
   answers.apply = { written: 1, skipped: [] }
-  answers.absorbOk = true
+  answers.absorb = 'absorbed'
   answers.toggle = { action: 'applied', fxCount: 0 }
   scope.current = { kind: 'all' }
   lookStore.current = null
@@ -237,6 +231,10 @@ describe('usePress — a focused Look layer', () => {
         calls.pressPalette(press)
         return Promise.resolve(answers.lookPress)
       },
+      absorbFx: (fxIds: number[]) => {
+        calls.absorb(fxIds)
+        return Promise.resolve(answers.absorb)
+      },
     }
     answers.lookPress = { action: 'applied', look: { id: 9, rows: [] } }
     answers.apply = {
@@ -301,16 +299,29 @@ describe('usePress — a focused Look layer', () => {
     answers.apply = { written: 0, skipped: [], fxIds: [31] }
     await send({ kind: 'palette', palette: BREATHE }, 'press')
     expect(calls.applyPalette).toHaveBeenCalledWith(expect.not.objectContaining({ write: false }))
-    expect(calls.absorb).toHaveBeenCalledWith({ projectId: 1, lookId: 9, fxIds: [31] })
+    expect(calls.absorb).toHaveBeenCalledWith([31])
   })
 
-  it('takes the started effects off again when the absorb is refused — nothing is left on stage', async () => {
+  it.each(['refused', 'cancel'])('takes the started effects off again when the absorb is %s — nothing is left on stage', async (answer) => {
     answers.apply = { written: 0, skipped: [], fxIds: [31, 32] }
-    answers.absorbOk = false
+    answers.absorb = answer
     expect(await send({ kind: 'palette', palette: BREATHE }, 'press')).toBeNull()
     expect(calls.removeFx).toHaveBeenCalledTimes(2)
     expect(calls.removeFx).toHaveBeenCalledWith(expect.objectContaining({ id: 31 }))
     expect(calls.removeFx).toHaveBeenCalledWith(expect.objectContaining({ id: 32 }))
+  })
+
+  it('leaves a kept effect on, the programmer’s own', async () => {
+    answers.apply = { written: 0, skipped: [], fxIds: [31] }
+    answers.absorb = 'keep'
+    expect(await send({ kind: 'palette', palette: BREATHE }, 'press')).toBe('on')
+    expect(calls.removeFx).not.toHaveBeenCalled()
+  })
+
+  it('presses a palette kept out of the Look on the programmer instead', async () => {
+    answers.lookPress = 'keep'
+    expect(await send({ kind: 'palette', palette: AMBER }, 'press')).toBe('on')
+    expect(calls.togglePalette).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, paletteId: 1, targets: HEX }))
   })
 
   it('starts an effect palette on every selected head, since a Look names no targets of its own', async () => {

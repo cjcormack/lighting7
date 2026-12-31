@@ -76,7 +76,7 @@ internal const val CODE_LOOK_IN_USE = "LOOK_IN_USE"
 /** How many distinct literals a summary's preview carries. Enough to recognise, short enough to send. */
 private const val LOOK_PREVIEW_SIZE = 8
 
-private const val LOOK_NOT_FOUND = "Look not found"
+internal const val LOOK_NOT_FOUND = "Look not found"
 
 internal fun Route.routeApiRestProjectLooks(state: State) {
     // GET /projects/{id}/looks?family=COLOUR
@@ -177,28 +177,13 @@ internal fun Route.routeApiRestProjectLooks(state: State) {
     put<ProjectLookResource> { resource ->
         withCurrentProject(state, resource.parent.projectId) { project ->
             val body = call.receive<JsonObject>()
-            unknownFieldsProblem(body, LOOK_PUT_FIELDS)?.let { problem ->
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse(problem))
-                return@withCurrentProject
+            val contents = when (val parsed = parseLookContents(state, body)) {
+                is LookContentsBody.Bad -> {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse(parsed.problem))
+                    return@withCurrentProject
+                }
+                is LookContentsBody.Ok -> parsed
             }
-            // Strict: a row or FX field it does not know is an old name (`propertyName`, `size`),
-            // refused rather than dropped to its default.
-            val rows = if ("rows" in body) {
-                try {
-                    Json.decodeFromJsonElement<List<LookRowDto>>(body["rows"]!!)
-                } catch (e: SerializationException) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("rows: ${e.message}"))
-                    return@withCurrentProject
-                }
-            } else null
-            val effects = if ("fx" in body) {
-                try {
-                    Json.decodeFromJsonElement<List<LookFxDto>>(body["fx"]!!)
-                } catch (e: SerializationException) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("fx: ${e.message}"))
-                    return@withCurrentProject
-                }
-            } else null
             val outcome = transaction(state.database) {
                 val look = DaoLook.findById(resource.lookId) ?: return@transaction LookWriteOutcome.NotFound
                 if (look.project.id != project.id) return@transaction LookWriteOutcome.NotFound
@@ -213,14 +198,8 @@ internal fun Route.routeApiRestProjectLooks(state: State) {
                     }
                 }
                 if ("notes" in body) look.notes = body["notes"].nullableString()
-                val hasRows = "rows" in body
-                val hasFx = "fx" in body
-                rows?.let { validateLookRows(it) }?.let { return@transaction LookWriteOutcome.Invalid(it) }
-                effects?.let { validateLookFx(it, state.show.fxRegistry) }?.let { return@transaction LookWriteOutcome.Invalid(it) }
-
-                if (hasRows || hasFx) writeLookChildren(look, rows, effects?.map { it.withStoredClock(state.show.fxRegistry) })
-
-                LookWriteOutcome.Written(look.toDetailsDto(state), look.uuid, hasRows || hasFx)
+                contents.writeTo(look)
+                LookWriteOutcome.Written(look.toDetailsDto(state), look.uuid, contents.any)
             }
             when (outcome) {
                 is LookWriteOutcome.NotFound ->
@@ -229,8 +208,6 @@ internal fun Route.routeApiRestProjectLooks(state: State) {
                     HttpStatusCode.Conflict,
                     ErrorResponse("A look named '${outcome.name}' already exists in this project"),
                 )
-                is LookWriteOutcome.Invalid ->
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse(outcome.problem))
                 is LookWriteOutcome.Written -> {
                     if (outcome.contentsChanged) {
                         // A contents change republishes the live consumers directly — that one edit
@@ -693,7 +670,6 @@ internal data class CopyLookResponse(
 private sealed interface LookWriteOutcome {
     data object NotFound : LookWriteOutcome
     data class NameTaken(val name: String) : LookWriteOutcome
-    data class Invalid(val problem: String) : LookWriteOutcome
     data class Written(
         val details: LookDetails,
         val uuid: UUID,
@@ -788,6 +764,42 @@ private sealed interface CopyLookOutcome {
 
 /** Every field the Look PUT reads; anything else is refused by name. */
 private val LOOK_PUT_FIELDS = setOf("name", "notes", "rows", "fx")
+
+/** The rows and FX of a Look write's body, or what is wrong with it. */
+internal sealed interface LookContentsBody {
+    data class Bad(val problem: String) : LookContentsBody
+
+    /** A list the body does not name is null, and [writeTo] leaves it alone. */
+    class Ok(private val rows: List<LookRowDto>?, private val effects: List<LookFxDto>?) : LookContentsBody {
+        val any: Boolean get() = rows != null || effects != null
+
+        /** Must be called inside a transaction. */
+        fun writeTo(look: DaoLook) {
+            if (any) writeLookChildren(look, rows, effects)
+        }
+    }
+}
+
+/**
+ * Read [body]'s contents strictly: a row or FX field it does not know is an old name
+ * (`propertyName`, `size`), refused rather than dropped to its default.
+ */
+internal fun parseLookContents(state: State, body: JsonObject): LookContentsBody {
+    unknownFieldsProblem(body, LOOK_PUT_FIELDS)?.let { return LookContentsBody.Bad(it) }
+    val rows = try {
+        body["rows"]?.let { Json.decodeFromJsonElement<List<LookRowDto>>(it) }
+    } catch (e: SerializationException) {
+        return LookContentsBody.Bad("rows: ${e.message}")
+    }
+    val effects = try {
+        body["fx"]?.let { Json.decodeFromJsonElement<List<LookFxDto>>(it) }
+    } catch (e: SerializationException) {
+        return LookContentsBody.Bad("fx: ${e.message}")
+    }
+    rows?.let { validateLookRows(it) }?.let { return LookContentsBody.Bad(it) }
+    effects?.let { validateLookFx(it, state.show.fxRegistry) }?.let { return LookContentsBody.Bad(it) }
+    return LookContentsBody.Ok(rows, effects?.map { it.withStoredClock(state.show.fxRegistry) })
+}
 
 /**
  * How many cue layers reference a Look, and which cues they belong to.

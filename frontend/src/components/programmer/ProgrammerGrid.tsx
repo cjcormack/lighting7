@@ -1,3 +1,4 @@
+import { useProgrammerLayersQuery } from '@/store/programmer'
 import type { ReactNode } from 'react'
 import { usePublishRemask, type Remask } from '@/components/fixtures-list/remaskStore'
 import { KeyRound, Layers, Search } from 'lucide-react'
@@ -129,12 +130,14 @@ function ProgrammerGridBody({
 }) {
   // Whether the phone arm draws the key at all — see the note beside `ScopedKeyPopover` below.
   const layerScope = useScopeKey() === 'layer'
+  const holdsLooks = useProgrammerLayersQuery().data?.some((layer) => layer.source.kind === 'LOOK') === true
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <FixturesListContainer
         projectId={projectId}
         grouped={grouped}
         selectionScope="programmer"
+        holdsLooks={holdsLooks}
         showOwnership
         columnVisibility={columnVisibility}
         onColumnVisibilityChange={onColumnVisibilityChange}

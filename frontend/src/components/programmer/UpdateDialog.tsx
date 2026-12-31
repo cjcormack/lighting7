@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils'
 import { formatError } from '@/lib/formatError'
 import { AUTO_CUE_NUMBER_CLASS } from '@/lib/cueNumber'
 import { useUpdateProgrammerMutation } from '@/store/programmerOps'
+import { LookImpactLines } from '@/components/looks/LookImpactLines'
+import type { LookImpact } from '@/api/looksApi'
 import type {
   ChecklistCue,
   ProgrammerConflict,
@@ -59,6 +61,8 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
   const [checklist, setChecklist] = useState<UpdateChecklist | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [conflict, setConflict] = useState<ProgrammerConflict | null>(null)
+  /** With a Look included: what Update would do to the cues using it. */
+  const [lookImpact, setLookImpact] = useState<LookImpact | null>(null)
   // Set by a write that landed, until the next open: the dialog animates out still mounted, and its
   // Update must not take a second press meanwhile.
   const [done, setDone] = useState(false)
@@ -81,6 +85,7 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
         if (response.mode === 'CHECKLIST') {
           if (seq !== requestSeqRef.current) return response
           setChecklist(response.checklist ?? null)
+          setLookImpact(response.lookImpact ?? null)
           // Preselect everything: the operator opened Update meaning to write, and unticking
           // is a smaller gesture than ticking each cue.
           setSelected(
@@ -118,6 +123,7 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
   // open, flipping it from Mode A to Mode B. Keying on `open` alone left it showing a Mode B
   // frame with no checklist behind it and a permanently disabled button.
   const modeB = !includeTarget
+  const intoLook = includeTarget?.kind === 'LOOK'
   const runKey = open ? includedTargetKey(includeTarget) : null
   const appliedRunKeyRef = useRef<string | null>(null)
   // The mask the checklist on screen was fetched under — null when none is, so the effect below
@@ -139,18 +145,19 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
     setChecklist(null)
     setSelected(new Set())
     setConflict(null)
+    setLookImpact(null)
     untickedRef.current = new Set()
     reset()
   }, [runKey, reset])
 
-  // With no include target there is nothing to confirm yet — fetch the checklist so the dialog
+  // A Look's preview is its counts. With no include target there is nothing to confirm yet — fetch the checklist so the dialog
   // opens onto the actual decision rather than a spinner behind a button press. Fetched again when
   // the mask changes, since the mask decides which cues the programmer is over; keyed on the mask's
   // one spelling, so re-picking the same families is no request.
   useEffect(() => {
     // Nothing ticked asks nothing: the checklist on screen stays, and Update is disabled until a
     // family is ticked again.
-    if (runKey === null || !modeB || maskIsEmpty(mask)) return
+    if (runKey === null || !(modeB || intoLook) || maskIsEmpty(mask)) return
     if (checklistMaskKeyRef.current === maskKey) return
     checklistMaskKeyRef.current = maskKey
     // `preview`, so the fetch can never write: the desk takes a request with no targets as Mode A's
@@ -158,7 +165,7 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
     void run({ preview: true, mask: maskToWire(mask) })
     // `mask` is read for the request; `maskKey` is its identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maskKey, runKey, modeB, run])
+  }, [maskKey, runKey, modeB, intoLook, run])
 
   const toggle = (cueId: number) => {
     setSelected((prev) => {
@@ -201,6 +208,8 @@ export function UpdateDialog({ open, onOpenChange, projectId, includeTarget }: U
           <MaskPicker value={mask} onChange={setMask} />
 
           {modeB && checklist && <ChecklistView checklist={checklist} selected={selected} onToggle={toggle} />}
+
+          {intoLook && lookImpact && <LookImpactLines impact={lookImpact} every />}
 
           {/* Only when there is genuinely nothing to say: with unattributed keys the checklist's
               own "Not from any cue" block already lists them. */}

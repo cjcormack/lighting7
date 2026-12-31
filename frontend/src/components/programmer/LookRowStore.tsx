@@ -1,16 +1,32 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { lightingApi } from '@/api/lightingApi'
 import { DEFERRED_TARGET_TYPE } from '@/api/looksApi'
+import { useHeldLookEdit, type CueEditedIn, type OpenedLook } from '@/components/looks/useHeldLookEdit'
+import { historyStepKey, inHistoryStep } from '@/lib/historyStep'
+import { describeIncludedTarget } from '@/lib/includedTarget'
 import { parseProgrammerValue } from '@/lib/programmerValue'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { useFixtureListQuery } from '@/store/fixtures'
-import { useLookQuery, usePressLookMutation, useSaveLookMutation } from '@/store/looks'
-import { useProgrammerLayersQuery } from '@/store/programmer'
+import {
+  useAbsorbLookFxImpactMutation,
+  useAbsorbLookFxMutation,
+  useLookImpactMutation,
+  useLookQuery,
+  useLookSceneryImpactMutation,
+  usePressLookImpactMutation,
+  usePressLookMutation,
+  useSaveLookMutation,
+} from '@/store/looks'
+import { useProgrammerLayersQuery, useProgrammerSummaryQuery } from '@/store/programmer'
 import { LookRowDraft } from './lookRowDraft'
-import { lookRowKey } from './lookRowKey'
-import { focusedLayerId, useProgrammerScope } from './ProgrammerScope'
+import { lookRowKey, splitLookRowKey } from './lookRowKey'
+import { focusedLayerId, useProgrammerScope, useProgrammerScopeActions } from './ProgrammerScope'
 import type { ReactNode } from 'react'
 import type { LookDetails, LookPressRequest, LookPressResponse, LookRow } from '@/api/looksApi'
 import type { StagedValue } from '@/components/fixtures-list/useRowOwnership'
 import type { PaletteReference } from '@/api/paletteReference'
+import type { HeldEditAnswer } from '@/components/looks/HeldLookEditDialog'
+import type { SceneryWriteItem } from '@/api/sceneryApi'
 
 export { lookRowKey } from './lookRowKey'
 
@@ -48,9 +64,20 @@ export interface LookRowStoreValue {
   /**
    * A value palette tapped into the Look (palette-references plan D23): the draft lands first, then
    * the desk writes the palette's reference rows into the Look's rows, or takes them out — the cue
-   * press's rule. Null when the press or the draft's save was refused, which the error toast has said.
+   * press's rule. Null when the press or the draft's save was refused, which the error toast has said,
+   * or the operator cancelled it; `'keep'` when they would rather it went on as their own.
    */
-  pressPalette: (press: Omit<LookPressRequest, 'paletteId'> & { paletteId: number }) => Promise<LookPressResponse | null>
+  pressPalette: (press: Omit<LookPressRequest, 'paletteId'> & { paletteId: number }) => Promise<LookPressResponse | 'keep' | null>
+  /**
+   * Move running programmer FX into the Look. `'keep'` leaves them the programmer's own, and
+   * `'cancel'` and `'refused'` leave them for the caller to stop.
+   */
+  absorbFx: (fxIds: number[]) => Promise<'absorbed' | 'keep' | 'cancel' | 'refused'>
+  /**
+   * Ask about writing the Look's whole scenery list, as the grid's first edit is asked about: null where
+   * the Look is agreed and it can go at once. [keepable] is false for one that cannot be an own value.
+   */
+  holdScenery: (scenery: readonly SceneryWriteItem[], keepable: boolean) => Promise<HeldEditAnswer> | null
   /** The layer's `attributeMask`, verbatim — callers parse it with `parseAttributeMask`. */
   attributeMask: string | null | undefined
   /**
@@ -102,8 +129,29 @@ const SAVE_DEBOUNCE_MS = 400
 /** …and the ceiling, so a long drag persists progressively rather than all at the end. */
 const SAVE_CEILING_MS = 2000
 
+/** One focused Look's edits, from its focus to the next. */
+interface FocusedLook extends OpenedLook {
+  lookId: number | undefined
+  draft: LookRowDraft
+  look: LookDetails | undefined
+  /** The save an edit is held for. */
+  asking: Promise<Flushed> | null
+  /** The last edit made, and the last one a save or its question took, numbered by [writesRef]. */
+  edited: number
+  taken: number
+  timer: number | null
+  ceiling: number | null
+}
+
+/** What became of the draft: in the Look, the operator's own, or neither. */
+type Flushed = 'saved' | 'kept' | 'unsaved'
+
 /**
  * Provides the store while a layer is focused, and `null` otherwise.
+ *
+ * **The first edit that reaches another cue is held** until the operator says whether to change the
+ * Look: the desk counts the cues first, and nothing is written before the answer. Once agreed the
+ * Look is not asked about again until it is next focused. An edit no other cue hears is saved unasked.
  *
  * Mounted unconditionally so the tree shape never changes with the scope — the grid beneath it
  * must not remount, ever (`useListSelection` clears its Redux scope on unmount and Record scopes
@@ -133,7 +181,16 @@ export function LookRowStoreProvider({
   const { data: fixtures } = useFixtureListQuery()
   const [saveLook] = useSaveLookMutation()
   const [pressLook] = usePressLookMutation()
+  const [absorbLookFx] = useAbsorbLookFxMutation()
+  const [lookImpact] = useLookImpactMutation()
+  const [pressLookImpact] = usePressLookImpactMutation()
+  const [absorbLookFxImpact] = useAbsorbLookFxImpactMutation()
+  const [lookSceneryImpact] = useLookSceneryImpactMutation()
+  const { data: programmer } = useProgrammerSummaryQuery()
+  const scopeActions = useProgrammerScopeActions()
   const [saveState, setSaveState] = useState<LookSaveState>('clean')
+  // Before the flush below, whose cleanup so finds the asker already gone.
+  const { ask, asking, dialog } = useHeldLookEdit()
 
   // One draft per focused Look, minted on the change rather than through a `useMemo` dependency
   // the factory never reads. Recreated when the focus moves, which is also the moment any
@@ -145,13 +202,11 @@ export function LookRowStoreProvider({
   // find nothing to save against (edits silently lost) or — worse, when the next Look is already
   // cached — be written into a Look the operator never touched. Keeping them together means the
   // closure the cleanup calls sees exactly the pair it was built for.
-  const draftRef = useRef<{
-    lookId: number | undefined
-    draft: LookRowDraft
-    look: LookDetails | undefined
-  }>({ lookId, draft: new LookRowDraft(), look: undefined })
-  if (draftRef.current.lookId !== lookId) {
-    draftRef.current = { lookId, draft: new LookRowDraft(), look: undefined }
+  const draftRef = useRef<FocusedLook>(null as unknown as FocusedLook)
+  if (draftRef.current?.lookId !== lookId || draftRef.current == null) {
+    draftRef.current = {
+      lookId, draft: new LookRowDraft(), look: undefined, agreed: false, asking: null, edited: 0, taken: 0, timer: null, ceiling: null,
+    }
   }
   const entry = draftRef.current
   // Guarded on the id rather than assigned blindly: `useLookQuery` can only hand back the focused
@@ -159,57 +214,115 @@ export function LookRowStoreProvider({
   if (look && look.id === lookId) entry.look = look
   const draft = entry.draft
 
-  const timerRef = useRef<number | null>(null)
-  const ceilingRef = useRef<number | null>(null)
   /** Monotonic edit count — see the note in `flush`. */
   const writesRef = useRef(0)
 
-  /** Save the draft now, answering whether it landed (true when there was nothing to save). */
-  const flush = useCallback((): Promise<boolean> => {
-    if (timerRef.current != null) window.clearTimeout(timerRef.current)
-    if (ceilingRef.current != null) window.clearTimeout(ceilingRef.current)
-    timerRef.current = null
-    ceilingRef.current = null
+  const includedRef = useRef(programmer?.lastIncluded)
+  includedRef.current = programmer?.lastIncluded
+
+  const flushRef = useRef<() => Promise<Flushed>>(() => Promise.resolve('saved'))
+
+  // Debounce with a ceiling. Each save republishes the Look's live consumers, so this is also how
+  // often the rig moves.
+  const schedule = useCallback(() => {
+    if (entry.timer != null) window.clearTimeout(entry.timer)
+    entry.timer = window.setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS)
+    if (entry.ceiling == null) entry.ceiling = window.setTimeout(() => void flushRef.current(), SAVE_CEILING_MS)
+  }, [entry])
+
+  /** The included cue, which an edit to the Look can stay in. */
+  const cueIn = useCallback((): CueEditedIn | null => {
+    const included = includedRef.current
+    return included?.kind === 'CUE' && included.cueId != null ? { cueId: included.cueId, name: describeIncludedTarget(included) } : null
+  }, [])
+
+  /** Leave [target]'s Look for *All*, where an own value shows — unless the grid has moved on already. */
+  const backToAll = useCallback(
+    (target: FocusedLook) => {
+      if (draftRef.current === target) scopeActions?.setScope({ kind: 'all' })
+    },
+    [scopeActions],
+  )
+
+  /** PUT the draft over the Look's rows, or [counted], the rows the desk was asked about. */
+  const save = useCallback((counted?: LookRow[], countedAt?: number): Promise<Flushed> => {
     const current = entry.look
-    if (!current || entry.draft.size === 0) return Promise.resolve(true)
+    if (!current) return Promise.resolve('saved')
+    entry.taken = countedAt ?? entry.edited
     setSaveState('saving')
     // Not `draft.size` on the way out: the draft is retired against *server* rows, so it is still
     // full for the moment between the PUT resolving and the refetch landing, and reading it there
     // would report a freshly-saved Look as unsaved. What "dirty" really means is "an edit arrived
     // after this save started".
-    const writesAtStart = writesRef.current
+    const writesAtStart = countedAt ?? writesRef.current
     // Built here rather than when the drag began: `PUT /looks/{id}` replaces the whole rows array,
     // so a stale base would resend another operator's rows as we last happened to see them.
-    return saveLook({ projectId, lookId: current.id, rows: entry.draft.applyTo(current.rows) })
+    return saveLook({ projectId, lookId: current.id, rows: counted ?? entry.draft.applyTo(current.rows) })
       .unwrap()
-      .then(() => {
+      .then((): Flushed => {
         setSaveState(writesRef.current === writesAtStart ? 'clean' : 'dirty')
-        return true
+        return 'saved'
       })
-      .catch(() => {
+      .catch((): Flushed => {
         setSaveState('error')
-        return false
+        return 'unsaved'
       })
   }, [entry, projectId, saveLook])
+
+  /** The held first edit: ask, then save it, make it the operator's own, or forget it. */
+  const saveOnceAsked = useCallback(async (): Promise<Flushed> => {
+    const current = entry.look
+    if (!current) return 'saved'
+    const { edited } = entry
+    const rows = entry.draft.applyTo(current.rows)
+    let answer: HeldEditAnswer
+    try {
+      answer = await ask(entry, (exceptCueId) => lookImpact({ projectId, lookId: current.id, exceptCueId, rows }).unwrap(), cueIn)
+    } catch {
+      entry.taken = edited
+      setSaveState('error')
+      return 'unsaved'
+    }
+    // Unagreed, only what was counted goes; an edit made meanwhile is counted in its turn.
+    if (answer === 'change') return entry.agreed ? save() : save(rows, edited)
+    const values = entry.draft.snapshot()
+    entry.draft.clear()
+    setSaveState('clean')
+    if (answer !== 'keep') return 'unsaved'
+    landAsOwn(values)
+    backToAll(entry)
+    return 'kept'
+  }, [ask, backToAll, cueIn, entry, lookImpact, projectId, save])
+
+  /** Save the draft now, answering what became of it (`'saved'` when there was nothing to save). */
+  const flush = useCallback(function flushNow(): Promise<Flushed> {
+    if (entry.timer != null) window.clearTimeout(entry.timer)
+    if (entry.ceiling != null) window.clearTimeout(entry.ceiling)
+    entry.timer = null
+    entry.ceiling = null
+    // An edit made since the one being asked about goes in its turn.
+    if (entry.asking != null) {
+      return entry.asking.then((before) => (entry.draft.size > 0 && entry.taken !== entry.edited ? flushNow() : before))
+    }
+    if (!entry.look || entry.draft.size === 0) return Promise.resolve('saved')
+    if (entry.agreed) return save()
+    entry.asking = saveOnceAsked().finally(() => {
+      entry.asking = null
+    })
+    return entry.asking
+  }, [entry, save, saveOnceAsked])
+
+  flushRef.current = flush
 
   const setValue = useCallback(
     (targetKey: string, attribute: string, value: string) => {
       draft.set(targetKey, attribute, value)
       writesRef.current += 1
+      entry.edited = writesRef.current
       setSaveState('dirty')
-      // Debounce with a ceiling. The cadence is not only a network question: each save republishes
-      // the Look's live consumers, so this is also how often the rig moves. Faster is not better
-      // here — and there is no smooth-preview escape hatch to reach for: backend sweep item D4
-      // deleted the Look preview routes outright. It no longer rebuilds every row on top of that:
-      // a rows-only PUT skips the `Fixture`/`GroupList` tags, because compatibility is derived from
-      // a Look's effects alone (see `saveLook`'s `invalidatesTags`).
-      if (timerRef.current != null) window.clearTimeout(timerRef.current)
-      timerRef.current = window.setTimeout(flush, SAVE_DEBOUNCE_MS)
-      if (ceilingRef.current == null) {
-        ceilingRef.current = window.setTimeout(flush, SAVE_CEILING_MS)
-      }
+      schedule()
     },
-    [draft, flush],
+    [draft, entry, schedule],
   )
 
   const pressPalette = useCallback<LookRowStoreValue['pressPalette']>(
@@ -218,9 +331,18 @@ export function LookRowStoreProvider({
       if (lookId == null) return null
       // The press reads the Look's stored rows, so a value set a moment ago must be among them; a
       // save that failed stops the press, which would otherwise land under the draft's next save.
+      let flushed = await flush()
+      while (flushed === 'saved' && entry.draft.size > 0 && entry.taken !== entry.edited) flushed = await flush()
       const sent = entry.draft.snapshot()
-      if (!(await flush())) return null
+      if (flushed === 'unsaved') return null
+      if (flushed === 'kept') return 'keep'
       try {
+        const answered = await ask(entry, (exceptCueId) => pressLookImpact({ projectId, lookId, exceptCueId, ...press }).unwrap(), cueIn)
+        if (answered === 'cancel') return null
+        if (answered === 'keep') {
+          backToAll(entry)
+          return 'keep'
+        }
         const answer = await pressLook({ projectId, lookId, ...press }).unwrap()
         // Saved, and the press may have written over them: the answer's rows, which `pressLook`
         // puts in the cache, are what the grid draws now.
@@ -231,7 +353,38 @@ export function LookRowStoreProvider({
         return null
       }
     },
-    [entry, flush, pressLook, projectId],
+    [ask, backToAll, cueIn, entry, flush, pressLook, pressLookImpact, projectId],
+  )
+
+  const absorbFx = useCallback<LookRowStoreValue['absorbFx']>(
+    async (fxIds) => {
+      const lookId = entry.lookId
+      if (lookId == null) return 'refused'
+      try {
+        const answered = await ask(entry, (exceptCueId) => absorbLookFxImpact({ projectId, lookId, exceptCueId, fxIds }).unwrap(), cueIn)
+        if (answered === 'keep') backToAll(entry)
+        if (answered !== 'change') return answered
+        await absorbLookFx({ projectId, lookId, fxIds }).unwrap()
+        return 'absorbed'
+      } catch {
+        ignoreReportedError()
+        return 'refused'
+      }
+    },
+    [absorbLookFx, absorbLookFxImpact, ask, backToAll, cueIn, entry, projectId],
+  )
+
+  const holdScenery = useCallback<LookRowStoreValue['holdScenery']>(
+    (scenery, keepable) => {
+      const lookId = entry.lookId
+      if (lookId == null || entry.agreed) return null
+      const count = (exceptCueId: number | undefined) => lookSceneryImpact({ projectId, lookId, exceptCueId, scenery }).unwrap()
+      return ask(entry, count, cueIn, keepable).then((answered) => {
+        if (answered === 'keep') backToAll(entry)
+        return answered
+      })
+    },
+    [ask, backToAll, cueIn, entry, lookSceneryImpact, projectId],
   )
 
   // Retire draft entries the server now states, and flush anything pending when the focus moves or
@@ -250,13 +403,17 @@ export function LookRowStoreProvider({
   }, [look, draft])
 
   useEffect(() => {
-    const onLeave = () => flush()
+    const onLeave = (e: BeforeUnloadEvent) => {
+      // A held edit cannot be asked about once the page has gone.
+      if (asking() || (!entry.agreed && entry.draft.size > 0)) e.preventDefault()
+      void flush()
+    }
     window.addEventListener('beforeunload', onLeave)
     return () => {
       window.removeEventListener('beforeunload', onLeave)
       flush()
     }
-  }, [flush])
+  }, [asking, entry, flush])
 
   const value = useMemo<LookRowStoreValue | null>(() => {
     if (layer == null || lookId == null) return null
@@ -269,6 +426,8 @@ export function LookRowStoreProvider({
       draft,
       setValue,
       pressPalette,
+      absorbFx,
+      holdScenery,
       attributeMask: layer.attributeMask,
       deferredRows: (look?.rows ?? []).filter((r) => r.targetType === DEFERRED_TARGET_TYPE),
       elementRows: (look?.rows ?? []).filter(
@@ -276,13 +435,25 @@ export function LookRowStoreProvider({
       ),
       loaded: isSuccess,
     }
-  }, [projectId, layer, lookId, look, fixtures, draft, setValue, pressPalette, isSuccess])
+  }, [projectId, layer, lookId, look, fixtures, draft, setValue, pressPalette, absorbFx, holdScenery, isSuccess])
 
   return (
     <LookRowStoreContext.Provider value={value}>
       <LookSaveStateContext.Provider value={saveState}>{children}</LookSaveStateContext.Provider>
+      {dialog}
     </LookRowStoreContext.Provider>
   )
+}
+
+/** A Look's draft [values] as the operator's own, in one step of the programmer's undo. */
+function landAsOwn(values: ReadonlyMap<string, string>) {
+  const keys = [...values.keys()]
+  inHistoryStep({ key: historyStepKey('set', keys), label: keys.length === 1 ? 'Set 1 value' : `Set ${keys.length} values` }, () => {
+    for (const [key, value] of values) {
+      const parts = splitLookRowKey(key)
+      if (parts) lightingApi.programmer.set('fixture', parts.targetKey, parts.attribute, value)
+    }
+  })
 }
 
 /**

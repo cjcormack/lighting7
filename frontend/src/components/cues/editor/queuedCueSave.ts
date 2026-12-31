@@ -78,7 +78,7 @@ export function gestureOf(cue: Pick<SavedCue, 'projectId' | 'cueId'>, field: str
 }
 
 /** Every write a cue editor makes but its Transition tab's, whose requests its Undo names. */
-const CUE_SAVE_ENDPOINTS = ['patchProjectCue', 'pressCueLayer', 'hardenCue', 'patchCueStackEntry', 'setCueScenery', 'setCueEvents']
+const CUE_SAVE_ENDPOINTS = ['patchProjectCue', 'pressCueLayer', 'hardenCue', 'putCueIntoLook', 'patchCueStackEntry', 'setCueScenery', 'setCueEvents']
 
 /** By its ids alone: the read is cached under what it is asked with. */
 const readAgain = ({ projectId, cueId, entryId }: SavedCue) => fetchLatestCue({ projectId, cueId, entryId })

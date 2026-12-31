@@ -216,6 +216,57 @@ export interface CopyLookResponse {
   message: string
 }
 
+/** One cue a write to a Look reaches. */
+export interface LookImpactCue {
+  cueId: number
+  cueName: string
+  cueNumber?: string | null
+  /** On stage now, so it moves as the Look is written. */
+  running: boolean
+  /** How many of its values it counts; 0 where only an FX or scenery is reached. */
+  values: number
+  /** On a kept cue: its own values hide the change. */
+  keptByOwn: boolean
+  /** On a kept cue: the higher layers that hide it, by name. */
+  keptByLayers: string[]
+}
+
+/** What a write to a Look does to the cues using it. A cue that changes in part and keeps the rest is in both lists. */
+export interface LookImpact {
+  lookId: number
+  lookName: string
+  changed: LookImpactCue[]
+  kept: LookImpactCue[]
+}
+
+/** One own value to put into the Look under it: a head's, a cell's or a group's own row. */
+export interface PutIntoLookValue {
+  targetType: 'fixture' | 'group'
+  targetKey: string
+  attribute: string
+}
+
+export interface PutIntoLookRequest {
+  values: readonly PutIntoLookValue[]
+  /** The Look that takes the values no Look there sets. */
+  addToLookId?: number
+  /** The plan's token, to do it; absent asks for the plan. */
+  token?: string
+}
+
+export interface PutIntoLookResponse {
+  applied: boolean
+  /** On a plan that can go ahead. */
+  token?: string | null
+  /** The Look or the values moved since the plan a token named: this is the plan afresh. */
+  stale: boolean
+  looks: (LookImpact & { values: number })[]
+  /** Values no Look here sets, and the Looks one can be added to, top first. */
+  unset?: { values: number; candidates: { lookId: number; lookName: string }[]; chosenLookId?: number | null } | null
+  /** Why nothing can be written; any one refuses every value. */
+  refusals: { code: string; message: string }[]
+}
+
 /** 409 body when a Look is still referenced. Rendered inline; the flow offers "delete anyway". */
 export interface LookInUseError {
   error: string

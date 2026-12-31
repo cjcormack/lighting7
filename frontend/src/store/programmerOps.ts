@@ -2,7 +2,7 @@ import type { CueNumberPlacement } from '../api/cueStacksApi'
 import { restApi } from './restApi'
 import type { AttributeFamily } from '../lib/attributeFamily'
 import type { Cue, CueTarget } from '../api/cuesApi'
-import type { LookDetails } from '../api/looksApi'
+import type { LookDetails, LookImpact } from '../api/looksApi'
 import type { IncludedTarget } from '../api/programmerWsApi'
 
 /**
@@ -202,6 +202,8 @@ export interface RecordLookResponse {
   layerId?: number | null
   /** Programmer values released from Local to that layer. */
   keysReleased?: number
+  /** What it did to the cues using the Look, where it wrote into one that was there. */
+  impact?: LookImpact | null
   /** Taken-over FX that now apply under a Local FX they were over (a layer's FX apply under every one). */
   warnings?: string[]
 }
@@ -325,6 +327,8 @@ export interface LookUpdateResult {
   rowsWritten: number
   /** Rows deleted because the value Include staged from them was cleared. Absent from an older desk. */
   rowsRemoved?: number
+  /** What it did to the cues using the Look. */
+  impact?: LookImpact | null
   /** The Look's included effects changed since Include, written back onto them. Absent from an older desk. */
   fxWritten?: number
   /** Scenery rows written back into the Look. */
@@ -340,6 +344,8 @@ export interface UpdateResponse {
   results: UpdateResult[]
   /** Set when Mode A's include target was a Look. Mode B is cue-only, by design. */
   lookResult?: LookUpdateResult
+  /** On a preview with a Look included: what writing it would do to the cues using it. */
+  lookImpact?: LookImpact | null
   checklist?: UpdateChecklist
   skipped: ProgrammerSkip[]
   warnings: string[]
@@ -653,6 +659,15 @@ export const programmerOpsApi = restApi.injectEndpoints({
             ],
     }),
 
+    /** What [recordLook] with this body would do to the cues using the Look. It writes nothing. */
+    recordLookImpact: build.mutation<LookImpact, RecordLookRequest>({
+      query: ({ projectId, ...body }) => ({
+        url: 'programmer/record-look/impact',
+        method: 'POST',
+        body: { ...body, projectId: String(projectId) },
+      }),
+    }),
+
     /**
      * Named `includeIntoProgrammer`, not `includeCue`: the same route also loads a Look's bound
      * rows, and `ProgrammerStore.lastIncludedTarget` is single-valued so the two could not have
@@ -745,6 +760,7 @@ export const programmerOpsApi = restApi.injectEndpoints({
 export const {
   useRecordProgrammerMutation,
   useRecordLookMutation,
+  useRecordLookImpactMutation,
   useIncludeIntoProgrammerMutation,
   useUpdateProgrammerMutation,
   useSpreadMutation,

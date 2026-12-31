@@ -354,6 +354,8 @@ internal fun Route.routeApiRestProjects(state: State) {
         routeApiRestProjectLooks(state)
         routeApiRestLookAbsorbFx(state)
         routeApiRestLookReferencePress(state)
+        routeApiRestLookImpact(state)
+        routeApiRestCuePutIntoLook(state)
         routeApiRestProjectPalettes(state)
         routeApiRestPaletteHarden(state)
         routeApiRestPaletteRecord(state)

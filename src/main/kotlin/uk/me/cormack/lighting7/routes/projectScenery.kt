@@ -6,6 +6,7 @@ import io.ktor.http.*
 import io.ktor.resources.*
 import io.ktor.server.request.*
 import io.ktor.server.resources.get
+import io.ktor.server.resources.post
 import io.ktor.server.resources.put
 import io.ktor.server.response.*
 import io.ktor.server.routing.Route
@@ -102,6 +103,22 @@ internal fun Route.routeApiRestProjectScenery(state: State) {
             respondScenery(outcome) { state.show.fixtures.lookListChanged() }
         }
     }
+
+    // The `PUT looks/{id}/scenery` body, answered with what saving it would do; nothing is written.
+    post<LookSceneryImpactResource> { resource ->
+        withProject(state, resource.parent.projectId) { project ->
+            val items = sceneryItems(call.receive<JsonObject>()) ?: return@withProject call.respondBadScenery()
+            val problems = mutableListOf<String>()
+            val writes = transaction(state.database) {
+                parseSceneryList(items, sceneryElementsOf(project), SceneryOwnerKind.LOOK, "scenery", problems)
+            }
+            if (problems.isNotEmpty()) {
+                return@withProject call.respond(HttpStatusCode.BadRequest, ErrorResponse(problems.joinToString("; ")))
+            }
+            val impact = previewLookImpact(state, project, resource.lookId, resource.exceptCueId) { replaceLookScenery(it, writes) }
+            if (impact == null) call.respond(HttpStatusCode.NotFound, ErrorResponse(LOOK_NOT_FOUND)) else call.respond(impact)
+        }
+    }
 }
 
 internal sealed interface SceneryOutcome {
@@ -160,6 +177,9 @@ internal data class CueStackSceneryResource(val parent: ProjectCueStacksResource
 
 @Resource("/{lookId}/scenery")
 internal data class LookSceneryResource(val parent: ProjectLooksResource, val lookId: Int)
+
+@Resource("/{lookId}/scenery/impact")
+internal data class LookSceneryImpactResource(val parent: ProjectLooksResource, val lookId: Int, val exceptCueId: Int? = null)
 
 /**
  * What [entry]'s card shows hatched under its own changes: every state the cue does not set itself

@@ -34,14 +34,14 @@ import { useAuditionedFx } from '@/components/fx/useAuditionedFx'
 import { useProgrammerScope } from '@/components/programmer/ProgrammerScope'
 import { fxTargetOf } from '@/components/fx/selectionFxTarget'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
-import { useActiveFxQuery, useFxLibraryQuery } from '@/store/fixtureFx'
+import { useActiveFxQuery, useFxLibraryQuery, useRemoveFxMutation } from '@/store/fixtureFx'
 import { useGroupListQuery } from '@/store/groups'
 import { useStopFx } from '@/components/fx/useFxControls'
 import { FAMILY_LABELS, PALETTE_FAMILY_ORDER, type AttributeFamily } from '@/lib/attributeFamily'
 import { outsideMaskReason, paletteFits, splitByMask, type FxFitContext, type PaletteFit } from '@/lib/paletteOffer'
 import { recentPalettes } from '@/lib/paletteRecents'
 import { cn } from '@/lib/utils'
-import { useAbsorbLookFxMutation, useLookListQuery } from '@/store/looks'
+import { useLookListQuery } from '@/store/looks'
 import { useProgrammerAppliedQuery } from '@/store/programmer'
 import { usePaletteListQuery } from '@/store/palettes'
 import { useVenueMode } from '@/store/venues'
@@ -766,7 +766,6 @@ function EffectsArm({
   // The cue's draft this session picked, on the selection it was picked over — what a second tap
   // swaps (show-cue-editing plan D17). A tap over another selection adds afresh.
   const [picked, setPicked] = useState<{ effect: CueAdHocFx; over: string } | null>(null)
-  const [absorb] = useAbsorbLookFxMutation()
   const { fixtures } = useFixtureLookup()
   const { data: groups } = useGroupListQuery()
   const { data: active } = useActiveFxQuery()
@@ -774,6 +773,7 @@ function EffectsArm({
   const { data: applied } = useProgrammerAppliedQuery()
   const { data: library } = useFxLibraryQuery()
   const stopFx = useStopFx()
+  const [removeFx] = useRemoveFxMutation()
   const target = useMemo(() => fxTargetOf(pair.targets, fixtures, groups), [pair.targets, fixtures, groups])
   const over = selectionKeyOf(pair.targets)
   const swapping = picked != null && picked.over === over ? picked.effect : null
@@ -812,8 +812,11 @@ function EffectsArm({
     s.finished = true
     if (s.started.length === 0 || s.look == null) return
     flushEditor.current?.()
-    void absorb({ projectId: s.look.projectId, lookId: s.look.lookId, fxIds: s.started.map((fx) => fx.fxId) })
-  }, [absorb])
+    const pressed = s.started
+    void s.look.absorbFx(pressed.map((fx) => fx.fxId)).then((answer) => {
+      if (answer === 'cancel' || answer === 'refused') for (const fx of pressed) void removeFx({ id: fx.fxId, fixtureKey: '' })
+    })
+  }, [removeFx])
   // A fresh session per open, the one before it finished first; a close or an unmount finishes it.
   useEffect(() => {
     if (open) {

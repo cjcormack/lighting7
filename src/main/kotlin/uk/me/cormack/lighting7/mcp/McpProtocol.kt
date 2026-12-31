@@ -326,7 +326,7 @@ class McpProtocol(private val state: State) {
         ).associateWith { "projectId" } + ("copy_to_project" to "toProjectId")
 
         /** The programmer's Record and Update, off in a venue (venue plan D11). */
-        private val VENUE_RECORD_TOOLS = setOf("record_cue", "record_look", "update_from_programmer")
+        private val VENUE_RECORD_TOOLS = setOf("record_cue", "record_look", "update_from_programmer", "put_into_look")
 
         /**
          * The tools that store something in the live project — an operator's are refused on a venue

@@ -1200,7 +1200,11 @@ class ProgrammerLayerStack(
      * class doc's rule that the cook stays outside every lock is why — the effect half used to be
      * cooked from inside that lock, which is the violation this consolidation removes.
      */
-    private fun cookStack(layers: List<ProgrammerLayer>, withFx: Boolean): CueComposer.FullCook =
+    private fun cookStack(
+        layers: List<ProgrammerLayer>,
+        withFx: Boolean,
+        resolveLook: (UUID) -> LookSnapshot? = lookRegistry()::snapshot,
+    ): CueComposer.FullCook =
         CueComposer.cookAll(
             fixtures = fixtures(),
             cueId = programmerCookCueId,
@@ -1211,10 +1215,14 @@ class ProgrammerLayerStack(
             // them into the layer contribution and lose that distinction: Record could no longer
             // tell the operator's own edits from the stack's output.
             localRows = emptyList(),
-            resolveLook = lookRegistry()::snapshot,
+            resolveLook = resolveLook,
             resolvePalette = paletteRegistry()::snapshot,
             withFx = withFx,
         )
+
+    /** What [layers] cook to with their Looks read through [resolveLook]; nothing is installed. */
+    internal fun previewCook(layers: List<ProgrammerLayer>, resolveLook: (UUID) -> LookSnapshot?): CookResult =
+        cookStack(layers, withFx = false, resolveLook).values
 
     /**
      * Swap a cook's values into the store. No publish.

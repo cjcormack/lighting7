@@ -100,6 +100,36 @@ class McpLookCueEditingTest : RouteIntegrationTest() {
     private val palettePulse = """{"fxType":"Wave","family":"intensity","cycle":1.0,"blendMode":"OVERRIDE","parameters":{}}"""
 
     @Test
+    fun `put_into_look says what it would change, and does it with the token`() {
+        patchRig()
+        val lookId = look("FOH", foh1("dmx:100"))
+        val here = cue("""{"name":"Q1","layers":[{"lookId":$lookId}]}""")
+        val other = cue("""{"name":"Q2","layers":[{"lookId":$lookId}]}""")
+        ok("include_into_programmer", """{"cueId":$here}""")
+        ok("set_programmer", """{"targets":[{"type":"fixture","key":"foh-1"}],"values":[{"attribute":"dimmer","value":"dmx:180"}]}""")
+        val arguments = """"targets":[{"type":"fixture","key":"foh-1"}],"attributes":["dimmer"]"""
+
+        val plan = ok("put_into_look", "{$arguments}")
+        assertEquals("false", plan["applied"]!!.jsonPrimitive.content)
+        val changed = plan["looks"]!!.jsonArray.single().jsonObject["changed"]!!.jsonArray
+        assertEquals(listOf(other), changed.map { it.jsonObject["cueId"]!!.jsonPrimitive.int })
+        val done = ok("put_into_look", """{$arguments,"token":"${plan["token"]!!.jsonPrimitive.content}"}""")
+        assertEquals("true", done["applied"]!!.jsonPrimitive.content)
+        assertEquals(180, level(70))
+        refused("put_into_look", "{$arguments}", "Nothing selected is an own value")
+    }
+
+    @Test
+    fun `update_look answers with the cues that change and those that keep their own`() {
+        patchRig()
+        val lookId = look("FOH", foh1("dmx:100"))
+        val follows = cue("""{"name":"Q1","layers":[{"lookId":$lookId}]}""")
+        val impact = ok("update_look", """{"lookId":$lookId,"values":[${foh1("dmx:90")}]}""")["impact"]!!.jsonObject
+        assertEquals(listOf(follows), impact["changed"]!!.jsonArray.map { it.jsonObject["cueId"]!!.jsonPrimitive.int })
+        assertEquals(0, impact["kept"]!!.jsonArray.size)
+    }
+
+    @Test
     fun `update_look replacing values moves a live cue without a re-fire`() {
         patchRig()
         val lookId = look("FOH", foh1("dmx:200"))

@@ -95,6 +95,18 @@ vi.mock('@/store/cues', async (importOriginal) => ({
     },
   ],
 }))
+/** Every *Put into the Look* request, and the desk's answers to them in order. */
+const puts = vi.hoisted(() => ({ sent: [] as Record<string, unknown>[], answers: [] as unknown[] }))
+vi.mock('@/store/looks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/looks')>()),
+  usePutCueIntoLookMutation: () => [
+    (arg: Record<string, unknown>) => {
+      puts.sent.push(arg)
+      const answer = puts.answers.shift()
+      return { unwrap: () => (answer ? Promise.resolve(answer) : Promise.reject(new Error('refused'))) }
+    },
+  ],
+}))
 // The store's Undo is the save's entry in the history (undo plan D11), named by the requests it made.
 const history = vi.hoisted(() => ({
   undo: vi.fn(async (..._args: unknown[]) => true),
@@ -346,6 +358,8 @@ beforeEach(() => {
   data.patches.length = 0
   data.presses.length = 0
   data.answers.length = 0
+  puts.sent.length = 0
+  puts.answers.length = 0
   palettes.list = []
   data.cookAt = 1
   data.cueAt = 1
@@ -450,6 +464,98 @@ describe('CueValuesGrid', () => {
     expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', '75%, from Scrim · opaque.')
     expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'orbit-sl', attribute: 'dimmer', value: '51', sortOrder: 1 }])
     expect(screen.queryByRole('button', { name: 'Back to the Look' })).toBeNull()
+  })
+
+  describe('Put into the Look…', () => {
+    const LOOK_LAYER = { source: SCRIM } as unknown as Cue['layers'][number]
+    const own = { targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '140', sortOrder: 0 } as const
+    const plan = {
+      applied: false, token: 't1', stale: false, unset: null, refusals: [],
+      looks: [{ lookId: 4, lookName: SCRIM.name, values: 1, changed: [], kept: [] }],
+    }
+    const withLook = (rows: CueAttributeAssignment[]) => ({ ...cue(1, rows), layers: [LOOK_LAYER] })
+    const openEditorOn = async (rowId: string) => {
+      selectCell(1, rowId, 'dimmer')
+      await act(() => Promise.resolve())
+      fireEvent.keyDown(window, { key: 'Enter' })
+      await screen.findByRole('spinbutton', { name: 'Dimmer' })
+    }
+
+    it('plans the cell’s own row, then does it in one write with one Undo', async () => {
+      data.cues.set(1, withLook([own]))
+      data.cooked.set(1, [ownOver('orbit-sr', '140', '191')])
+      puts.answers.push(plan, { ...plan, applied: true, token: null })
+      render(<Editor cueId={1} />)
+      await openEditorOn('fixture:orbit-sr')
+      fireEvent.click(screen.getByRole('button', { name: 'Put into the Look…' }))
+      const values = [{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer' }]
+      expect(await screen.findByText(`Put into ${SCRIM.name}?`)).toBeTruthy()
+      expect(puts.sent).toEqual([{ projectId: 1, cueId: 1, values }])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Put into the Look' }))
+      await waitFor(() => expect(puts.sent).toHaveLength(2))
+      expect(puts.sent[1]).toMatchObject({ projectId: 1, cueId: 1, values, token: 't1' })
+      expect(puts.sent[1].changeId).toBeTruthy()
+      await waitFor(() => expect(toasts.last?.message).toContain(`1 value put into ${SCRIM.name}`))
+      // The cue's own row went with the Look's write: no save of the grid's own follows it.
+      expect(data.patches).toEqual([])
+      act(() => toasts.last!.undo!())
+      await waitFor(() => expect(history.undo).toHaveBeenCalledTimes(1))
+    })
+
+    it('keeps its Undo its own after a later edit has saved', async () => {
+      data.cues.set(1, withLook([own]))
+      data.cooked.set(1, [ownOver('orbit-sr', '140', '191'), layerRow('orbit-sl', 'dimmer', '191')])
+      puts.answers.push(plan, { ...plan, applied: true, token: null })
+      render(<Editor cueId={1} />)
+      await openEditorOn('fixture:orbit-sr')
+      fireEvent.click(screen.getByRole('button', { name: 'Put into the Look…' }))
+      await screen.findByText(`Put into ${SCRIM.name}?`)
+      fireEvent.click(screen.getByRole('button', { name: 'Put into the Look' }))
+      await waitFor(() => expect(toasts.last?.undo).toBeDefined())
+      const request = `h-${history.writes}`
+      const undoPut = toasts.last!.undo!
+
+      selectCell(1, 'fixture:orbit-sl', 'dimmer')
+      await typeLevel('80')
+      await saved(1)
+      await waitFor(() => expect(toasts.last?.message).toContain('saved'))
+      act(() => undoPut())
+      await waitFor(() => expect(history.undo).toHaveBeenCalledWith(1, [request], expect.any(String)))
+    })
+
+    it('names the group whose row some of the heads selected show, and plans the rest', async () => {
+      data.cues.set(1, withLook([{ targetType: 'group', targetKey: 'Front', attribute: 'dimmer', value: '102', sortOrder: 0 }, { ...own, sortOrder: 1 }]))
+      data.cooked.set(1, [
+        ownOver('orbit-sr', '140', '191'),
+        { ...ownOver('orbit-sl', '102', '191'), sourceTargetType: 'group', sourceTargetKey: 'Front' },
+      ])
+      puts.answers.push(plan)
+      render(<Editor cueId={1} />)
+      selectCell(1, 'fixture:orbit-sr', 'dimmer')
+      fireEvent.click(within(cell(1, 'fixture:orbit-sl', 'dimmer')).getByRole('button'), { metaKey: true, detail: 1 })
+      await act(() => Promise.resolve())
+      fireEvent.keyDown(window, { key: 'Enter' })
+      fireEvent.click(await screen.findByRole('button', { name: 'Put into the Look…' }))
+      await screen.findByText(`Put into ${SCRIM.name}?`)
+      expect(puts.sent).toEqual([{ projectId: 1, cueId: 1, values: [{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer' }] }])
+      expect(toasts.last?.message).toContain('Left out the heads showing Front’s row')
+    })
+
+    it('is not offered in a cue with no Look, nor on a cell the Look sets', async () => {
+      data.cues.set(1, cue(1, [own]))
+      data.cooked.set(1, [ownOver('orbit-sr', '140', '191')])
+      const { unmount } = render(<Editor cueId={1} />)
+      await openEditorOn('fixture:orbit-sr')
+      expect(screen.queryByRole('button', { name: 'Put into the Look…' })).toBeNull()
+      unmount()
+
+      data.cues.set(1, withLook([]))
+      data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '191')])
+      render(<Editor cueId={1} />)
+      await openEditorOn('fixture:orbit-sr')
+      expect(screen.queryByRole('button', { name: 'Put into the Look…' })).toBeNull()
+    })
   })
 
   it('a removed fixture row uncovers the group’s own row before the Look’s', () => {

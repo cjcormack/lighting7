@@ -12,7 +12,13 @@ const harden = vi.hoisted(() => vi.fn())
 const DSR = { paletteId: 2, paletteUuid: 'dsr', name: 'DSR Focus' }
 const DETAIL = vi.hoisted(() => ({ current: null as LookDetails | null }))
 
+const IMPACT = vi.hoisted(() => ({ current: { lookId: 5, lookName: 'Act 1 Spots', changed: [] as unknown[], kept: [] as unknown[] } }))
+const countScenery = vi.hoisted(() => vi.fn((_: unknown) => ({ unwrap: () => Promise.resolve(IMPACT.current) })))
+const setScenery = vi.hoisted(() => vi.fn((_: unknown) => ({ unwrap: () => Promise.resolve([]) })))
+const editor = vi.hoisted(() => ({ save: null as null | ((items: unknown[]) => Promise<unknown>) }))
+
 vi.mock('@/store/looks', () => ({
+  useLookSceneryImpactMutation: () => [countScenery],
   useLookQuery: () => ({ currentData: DETAIL.current, isFetching: false }),
   useHardenLookMutation: () => [
     (args: unknown) => {
@@ -24,14 +30,20 @@ vi.mock('@/store/looks', () => ({
 const CURRENT = vi.hoisted(() => ({ id: 1 }))
 vi.mock('@/store/projects', () => ({ useCurrentProjectQuery: () => ({ data: CURRENT }) }))
 vi.mock('@/store/fixtureFx', () => ({ useFxLibraryQuery: () => ({ data: [] }) }))
-vi.mock('@/store/scenery', () => ({ useSetLookSceneryMutation: () => [vi.fn()] }))
+vi.mock('@/store/scenery', () => ({ useSetLookSceneryMutation: () => [setScenery] }))
 vi.mock('@/components/programmer/useInclude', () => ({ useInclude: () => ({ include: vi.fn(), isLoading: false }) }))
 vi.mock('@/components/busking/AddToBuskPageMenu', () => ({ AddToBuskPageMenu: () => null }))
-vi.mock('@/components/scenery/SceneryEditor', () => ({ SceneryEditor: () => null }))
+vi.mock('@/components/scenery/SceneryEditor', () => ({
+  SceneryEditor: ({ onSave }: { onSave: (items: unknown[]) => Promise<unknown> }) => {
+    editor.save = onSave
+    return null
+  },
+}))
 vi.mock('./useLookDelete', () => ({ useLookDelete: () => ({ run: vi.fn(), busy: false, dialog: null }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }))
 
 import { LookDetailSheet } from './LookDetailSheet'
+import { SaveDropped } from '@/lib/saveQueue'
 import { assignTargetNow, closeAssignToSurface } from '@/components/surfaces/AssignToSurface'
 
 const SUMMARY: LookSummary = {
@@ -111,6 +123,39 @@ describe('LookDetailSheet — Assign to surface…', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assign to surface…' }))
     expect(assignTargetNow()?.subjects).toEqual([{ type: 'record', kind: 'LOOK', uuid: 'l5' }])
     closeAssignToSurface()
+  })
+})
+
+describe('LookDetailSheet — scenery of a Look cues use', () => {
+  const SCENERY = [{ elementUuid: 'sofa', state: { visible: false } }]
+  const save = async () => {
+    const saving = editor.save!(SCENERY)
+    const outcome = saving.then(() => 'saved', (e: unknown) => e)
+    await act(() => Promise.resolve())
+    return outcome
+  }
+  const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name, hidden: true })))
+
+  it('is held with its counts, once while the sheet is open', async () => {
+    IMPACT.current = {
+      ...IMPACT.current,
+      changed: [{ cueId: 5, cueName: 'Storm', cueNumber: '5', running: false, values: 1, keptByOwn: false, keptByLayers: [] }],
+    }
+    draw()
+    let outcome: unknown
+    await act(async () => void editor.save!(SCENERY).catch((e: unknown) => (outcome = e)))
+    expect(countScenery).toHaveBeenCalledWith({ projectId: 1, lookId: 5, scenery: SCENERY })
+    expect(document.querySelector('[data-held-look-edit]')).toHaveTextContent('1 cue changes.')
+    expect(screen.queryByRole('button', { name: 'Keep it in this cue', hidden: true })).toBeNull()
+    await press('Cancel')
+    expect(outcome).toBeInstanceOf(SaveDropped)
+    expect(setScenery).not.toHaveBeenCalled()
+
+    await act(async () => void editor.save!(SCENERY))
+    await press('Change the Look')
+    expect(setScenery).toHaveBeenCalledWith({ projectId: 1, lookId: 5, scenery: SCENERY })
+    expect(await save()).toBe('saved')
+    expect(countScenery).toHaveBeenCalledTimes(2)
   })
 })
 

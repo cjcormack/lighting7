@@ -24,7 +24,7 @@ import { formatError } from '@/lib/formatError'
 import { FAMILY_LABELS } from '@/lib/attributeFamily'
 import { useRecordForm } from '@/components/saves/useRecordForm'
 import { lookEdit } from '@/lib/recordEdits/edits'
-import { useHardenLookMutation, useLookQuery } from '@/store/looks'
+import { useHardenLookMutation, useLookQuery, useLookSceneryImpactMutation } from '@/store/looks'
 import { useCurrentProjectQuery } from '@/store/projects'
 import { useFxLibraryQuery } from '@/store/fixtureFx'
 import { FxSummary } from '@/components/fx/FxSummary'
@@ -37,7 +37,9 @@ import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { useLookDelete } from './useLookDelete'
 import { SceneryEditor } from '@/components/scenery/SceneryEditor'
 import { useSetLookSceneryMutation } from '@/store/scenery'
-import type { SceneryChange } from '@/api/sceneryApi'
+import { SaveDropped } from '@/lib/saveQueue'
+import { useHeldLookEdit, type OpenedLook } from './useHeldLookEdit'
+import type { SceneryChange, SceneryWriteItem } from '@/api/sceneryApi'
 
 const EMPTY_SCENERY: SceneryChange[] = []
 const EMPTY_PICK: ReadonlySet<string> = new Set()
@@ -91,6 +93,15 @@ export function LookDetailSheet({
   )
   const { saving: isSaving, error: saveError, save: saveLook } = useRecordForm(projectId, open ? (look?.id ?? null) : null)
   const [setLookScenery] = useSetLookSceneryMutation()
+  const [countScenery] = useLookSceneryImpactMutation()
+  const { ask, dialog: heldDialog } = useHeldLookEdit()
+  const openedRef = useRef<OpenedLook & { lookId: number }>({ lookId, agreed: false })
+  if (!open || openedRef.current.lookId !== lookId) openedRef.current = { lookId, agreed: false }
+  const saveScenery = async (scenery: SceneryWriteItem[]) => {
+    const answer = await ask(openedRef.current, () => countScenery({ projectId, lookId, scenery }).unwrap())
+    if (answer !== 'change') throw new SaveDropped()
+    return setLookScenery({ projectId, lookId, scenery }).unwrap()
+  }
   // The sheet's batch delete over one Look (library-sheets plan D13): the same question, in the same
   // dialog, as a Delete over a selection — and it reports its own refusals.
   const { run: runDelete, busy: isDeleting, dialog: deleteDialog } = useLookDelete({
@@ -358,7 +369,7 @@ export function LookDetailSheet({
                 withTime={false}
                 addLabel="Add state"
                 idPrefix={`look-${look.id}-scenery`}
-                onSave={(items) => setLookScenery({ projectId, lookId: look.id, scenery: items }).unwrap()}
+                onSave={saveScenery}
               />
             )}
             <p className="text-[11px] text-muted-foreground">
@@ -388,6 +399,7 @@ export function LookDetailSheet({
         </SheetFooter>
       </SheetContent>
       {deleteDialog}
+      {heldDialog}
     </Sheet>
   )
 }

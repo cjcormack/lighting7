@@ -14,6 +14,7 @@ import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLookFxEntity
 import uk.me.cormack.lighting7.models.DaoLookFx
+import uk.me.cormack.lighting7.models.DaoLookRow
 import uk.me.cormack.lighting7.models.DaoLookRows
 import uk.me.cormack.lighting7.models.DaoLooks
 import uk.me.cormack.lighting7.models.FxTargetsRef
@@ -247,6 +248,9 @@ class LookRegistry(
 
     fun snapshot(lookUuid: UUID): LookSnapshot? = expanded(lookUuid)?.snapshot
 
+    /** [stored] flattened as the cache would hold it, without caching it: a Look as a write would leave it. */
+    fun expandedOf(stored: LookSnapshot): ExpandedLook = expand(stored, fixtures(), references())
+
     /** The literal this Look holds for one fixture and property, or null when uncovered. */
     fun literalFor(lookUuid: UUID, fixtureKey: String, attribute: String): String? =
         expanded(lookUuid)?.literalFor(fixtureKey, attribute)
@@ -374,45 +378,46 @@ class LookRegistry(
  * must **not** be called from inside `FxEngine`'s `cueAssignmentsLock`.
  */
 internal fun loadLookSnapshot(database: Database, lookUuid: UUID): LookSnapshot? = DbLane.showRead {
-    transaction(database) {
-        val look = DaoLook.find { DaoLooks.uuid eq lookUuid }.firstOrNull()
-            ?: return@transaction null
-        LookSnapshot(
-            lookId = look.id.value,
-            lookUuid = look.uuid,
-            name = look.name,
-            rows = look.rows
-                .orderBy(DaoLookRows.sortOrder to SortOrder.ASC)
-                .mapNotNull { row ->
-                    // A Look row is always bound, so a row whose discriminator names no known arm
-                    // is dropped, as loadPaletteSnapshot did. That covers DEFERRED_TARGET_TYPE:
-                    // it is not a TargetRef arm, so a deferred row written by an older database
-                    // falls out here rather than reaching the composer with nothing to apply to.
-                    val target = TargetRef.ofOrNull(row.targetType, row.targetKey)
-                        ?: return@mapNotNull null
-                    LookRowEntry(
-                        target = target,
-                        attribute = row.attribute,
-                        value = row.value,
-                        fadeDurationMs = row.fadeDuration?.toMillis(),
-                        elementKey = row.elementKey,
-                    )
-                },
-            effects = look.effects
-                // The order a press spawns them, so the order they apply.
-                .orderBy(DaoLookFx.sortOrder to SortOrder.ASC, DaoLookFx.id to SortOrder.ASC)
-                .mapNotNull { effect ->
-                    if (effect.targetType == DEFERRED_TARGET_TYPE) {
-                        snapshotLogger.warn(
-                            "Look '{}': effect {} ({}) names no target of its own; dropping it",
-                            look.name, effect.uuid, effect.fxType,
-                        )
-                    }
-                    effect.toFxEntry()
-                },
-        )
-    }
+    transaction(database) { DaoLook.find { DaoLooks.uuid eq lookUuid }.firstOrNull()?.readSnapshot() }
 }
+
+/**
+ * This Look as stored now, its rows and effects read afresh so a write earlier in the same
+ * transaction is in it. Must be called inside a transaction.
+ */
+internal fun DaoLook.readSnapshot(): LookSnapshot = LookSnapshot(
+    lookId = id.value,
+    lookUuid = uuid,
+    name = name,
+    rows = DaoLookRow.find { DaoLookRows.look eq id }
+        .orderBy(DaoLookRows.sortOrder to SortOrder.ASC)
+        .mapNotNull { row ->
+            // A Look row is always bound, so a row whose discriminator names no known arm
+            // is dropped, as loadPaletteSnapshot did. That covers DEFERRED_TARGET_TYPE:
+            // it is not a TargetRef arm, so a deferred row written by an older database
+            // falls out here rather than reaching the composer with nothing to apply to.
+            val target = TargetRef.ofOrNull(row.targetType, row.targetKey) ?: return@mapNotNull null
+            LookRowEntry(
+                target = target,
+                attribute = row.attribute,
+                value = row.value,
+                fadeDurationMs = row.fadeDuration?.toMillis(),
+                elementKey = row.elementKey,
+            )
+        },
+    // The order a press spawns them, so the order they apply.
+    effects = DaoLookFxEntity.find { DaoLookFx.look eq id }
+        .orderBy(DaoLookFx.sortOrder to SortOrder.ASC, DaoLookFx.id to SortOrder.ASC)
+        .mapNotNull { effect ->
+            if (effect.targetType == DEFERRED_TARGET_TYPE) {
+                snapshotLogger.warn(
+                    "Look '{}': effect {} ({}) names no target of its own; dropping it",
+                    name, effect.uuid, effect.fxType,
+                )
+            }
+            effect.toFxEntry()
+        },
+)
 
 private val snapshotLogger = LoggerFactory.getLogger("loadLookSnapshot")
 
