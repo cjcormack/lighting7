@@ -857,7 +857,7 @@ by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. C
 
 A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
 everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
-it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
+it (cue-transitions plan, `docs/plans/completed/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
 
 They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
 `TransitionLaneDto`):

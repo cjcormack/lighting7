@@ -1,6 +1,6 @@
 # Cue transitions: lanes for how each part of a cue fades
 
-> **Document status: PLANNED, 2026-12-22.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-31 — sessions 1–9 merged.** Planned 2026-12-22. Written from the design page Chris and Claude went
 > through that day, agreed at its last question. Nine sessions, each one PR, each stacked on the one
 > before while that one is unmerged, each run by `/next-session` (§5). The page and the record are in
 > [`cue-transitions-design/INDEX.md`](cue-transitions-design/INDEX.md).
@@ -63,7 +63,7 @@ Agreed with Chris, 2026-12-22.
 | D3 | **The lanes belong to the cue being gone to**, wherever the stack came from, GO BACK included. A cue in several places has one set, as it has one fade. |
 | D4 | **A GO during a running fade starts from what the stage shows**, for every cue, with lanes or without. |
 | D5 | **Times are in seconds** and stay put when the cue's fade changes. *Stretch all* scales every lane and the fade together. |
-| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel, or a Beam slider that steps, such as an iris leaving its normal range) changes: at its start, halfway (the default, as now) or its end. A strobe is on the Up or Down lane and has no such choice: the lit side decides ([`stepped-channels-plan.md`](completed/stepped-channels-plan.md) D2). |
+| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel, or a Beam slider that steps, such as an iris leaving its normal range) changes: at its start, halfway (the default, as now) or its end. A strobe is on the Up or Down lane and has no such choice: the lit side decides ([`stepped-channels-plan.md`](stepped-channels-plan.md) D2). |
 | D7 | **Colour path** is *Straight* (the default, as now), *Round the wheel* (the shorter way) or *The other way round*. |
 | D8 | **Lanes play on a GO only**: the button, a follow, a surface, OSC, Claude. A loose press and *Update stage* keep the cue's one fade. |
 | D9 | **The view is a *Transition* tab** in the shared cue editor, with time across and lanes down, from the cue above by default, any other by a menu. A button gives the pane its full height. The Timeline's and the Table's Fade cell shows a small picture of the lanes and opens the tab. |
@@ -159,15 +159,15 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Curves and storage | in review | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
-| 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
-| 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
-| 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
-| 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
-| 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | [#658](https://github.com/cjcormack/lighting7/pull/658) | 8f7a7270 |
-| 7 | FX in and FX out | in review | `t3/cue-transitions-session-7-fx-in-and-fx` | [#659](https://github.com/cjcormack/lighting7/pull/659) | 16a3b6b4 |
-| 8 | Shapes, copying and Claude's tools | in review | `t3/cue-transitions-session-8-shapes-copying` | [#660](https://github.com/cjcormack/lighting7/pull/660) | 3727d6ea |
-| 9 | Scrub and Play on the rig | in review | `t3/cue-transitions-session-9-scrub-and-play` | | |
+| 1 | Curves and storage | merged | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
+| 2 | GO during a fade | merged | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
+| 3 | Lanes on stage | merged | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
+| 4 | The Transition tab, read-only | merged | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
+| 5 | Editing lanes | merged | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
+| 6 | Order and colour path | merged | `t3/cue-transitions-session-6-order-and` | [#658](https://github.com/cjcormack/lighting7/pull/658) | 8f7a7270 |
+| 7 | FX in and FX out | merged | `t3/cue-transitions-session-7-fx-in-and-fx` | [#659](https://github.com/cjcormack/lighting7/pull/659) | 16a3b6b4 |
+| 8 | Shapes, copying and Claude's tools | merged | `t3/cue-transitions-session-8-shapes-copying` | [#660](https://github.com/cjcormack/lighting7/pull/660) | 3727d6ea |
+| 9 | Scrub and Play on the rig | merged | `t3/cue-transitions-session-9-scrub-and-play` | [#661](https://github.com/cjcormack/lighting7/pull/661) | 6e7079b1 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -447,15 +447,15 @@ played as Linear and will play the curve it names (session 1). A GO during a fad
 
 - **`FU-CUE-ROW-TIMING`** (a fade on a cue's own row): lanes answer most of what it asks. Session 5 reads its
   body and either retires it or narrows its gate to a snap cue's rows.
-- **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): fixed there. P1
+- **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](../after-panto-plan.md) session 3): fixed there. P1
   keeps the pair summing to 1, which its blend needs. A GO back onto a stack that is stopping no longer dips or
   jumps either, onto whichever cue, and nor does a GO during its own stack's GO fade (D4, session 2).
-- **[Lit moves](lit-moves-plan.md)** sessions 4 to 7 wait for sessions 4, 5, 7 and 9 here. They put each head's distance and
+- **[Lit moves](../lit-moves-plan.md)** sessions 4 to 7 wait for sessions 4, 5, 7 and 9 here. They put each head's distance and
   speed on the Position lane, write a lane's time to slow a move or ease an FX, and draw the beam's path while scrubbing.
   They add one field to a lane: a dip on `POSITION`, which takes the head out while it moves.
 - Sessions 2, 3, 6 and 7 touch the compose path or the FX envelopes, so each checks `followups.md`'s gates on
   the FX tick.
-- File at the close, each with a trigger: the operator's own curve, saved shapes, lanes on a loose press.
+- Filed at the close: `FU-TRANSITION-OWN-CURVE`, `FU-TRANSITION-SAVED-SHAPES` and `FU-TRANSITION-LOOSE-PRESS`.
 
 ## 9. Verification
 

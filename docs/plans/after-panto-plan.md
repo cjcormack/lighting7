@@ -19,7 +19,7 @@ twenty-three are in the sessions below.
 
 Two things outside this plan set part of its order:
 
-- [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
+- [`cue-transitions-plan.md`](completed/cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
   it waits for [`stepped-channels-plan.md`](completed/stepped-channels-plan.md), which session 2 here designs.
 - [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
   session 6 here reads if it has landed.
@@ -754,7 +754,7 @@ iris likewise has pulse bands beside its proportional range (`activeMin` / `acti
 **Designed** in [`stepped-channels-plan.md`](completed/stepped-channels-plan.md), which carries the work: the four types
 that are dark at 0 rest open, a fade between two strobe settings follows the lit side, two values inside one
 setting still fade, and iris, frost, speed and list-type sliders get rules of their own.
-[`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 waits for it.
+[`cue-transitions-plan.md`](completed/cue-transitions-plan.md) session 3 waits for it.
 
 ### `AP-LIT-MOVES`
 

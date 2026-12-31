@@ -81,7 +81,7 @@ stands until the fade ends.
 
 ## 4. Meeting other plans
 
-- **[Cue transitions](../cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
+- **[Cue transitions](cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
   time these steps: a head coming up keeps its strobe for the whole lane, and half way means half way along
   the lane.
 - **Cue transitions session 2** (a GO during a fade) and **after-panto session 3** (loose holds) work in the same

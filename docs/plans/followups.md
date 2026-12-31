@@ -169,6 +169,9 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Trigger | Cues, database | the soak's show load run again |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Ready | DMX | investigation only: log what the desk was doing when a snap write waits over 20 ms; not a go-ahead to skip the changer pool |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs one row of a snap cue to fade, set from the Show view |
+| [`FU-TRANSITION-OWN-CURVE`](#fu-transition-own-curve) | Trigger | Cues | an operator wants a fade no named curve gives |
+| [`FU-TRANSITION-SAVED-SHAPES`](#fu-transition-saved-shapes) | Trigger | Cues | the same lanes are copied into new cues again and again |
+| [`FU-TRANSITION-LOOSE-PRESS`](#fu-transition-loose-press) | Trigger | Cues | an operator presses a loose cue and expects its lanes to play |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
 | [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before a stop without shutdown hooks (the Windows tray *Quit*, an update, a backend killed after 5 s) comes back as it was before |
@@ -3253,6 +3256,32 @@ the same fixture. **Trigger**: an operator needs one row of a snap cue to fade, 
 from the Show view rather than by re-recording, where a lane for its kind would fade too much. **Then**: a fade in seconds in the cell
 editor's read-out area for an own row, written through the same `CueRowStore` flush as a third kind of
 draft entry.
+
+### `FU-TRANSITION-OWN-CURVE`
+
+**A lane's curve is one of the named ones** · Trigger · Cue transitions plan §7, 2026-12-31
+
+A lane or a cue takes an `EasingCurve` by name. A curve the operator draws was left out of the plan.
+**Trigger**: an operator wants a fade no named curve gives. **Then**: decide where a drawn curve is
+stored before drawing the editor: every reader of a curve name (the lane, the cue's fade, sync, Claude's
+tools) has to accept one.
+
+### `FU-TRANSITION-SAVED-SHAPES`
+
+**The Transition tab's shapes are fixed** · Trigger · Cue transitions plan §7, 2026-12-31
+
+The four ready-made shapes are code, and *Copy timing to…* moves one cue's lanes to others. Naming and
+saving a shape was left out, since it needs a synced table. **Trigger**: the same lanes are copied into new
+cues again and again. **Then**: a table of named lane lists, with its sync wiring and a `formatVersion` bump
+(`docs/sync-engineering.md` §"How to add a new table"), listed beside the ready-made ones.
+
+### `FU-TRANSITION-LOOSE-PRESS`
+
+**A loose press and *Update stage* ignore a cue's lanes** · Trigger · Cue transitions plan D8, 2026-12-31
+
+Chris decided that lanes play on a GO only; a loose press and *Update stage* keep the cue's one fade.
+**Trigger**: an operator presses a loose cue and expects its lanes to play. **Then**: ask Chris first, as it
+reverses D8. A press has no cue it goes from, so say what its lanes compare against.
 
 ### `FU-UPDATE-STAGE-TIMED`
 

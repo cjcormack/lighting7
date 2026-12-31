@@ -92,7 +92,7 @@ A position an FX works out for itself, as `StagePath` does, is not stored, so *G
 
 ## 4. Meeting other plans
 
-- **[Cue transitions](cue-transitions-plan.md)** carries sessions 4 to 7. They need its session 4 (the *Transition* tab
+- **[Cue transitions](completed/cue-transitions-plan.md)** carries sessions 4 to 7. They need its session 4 (the *Transition* tab
   and its read), 5 (editing lanes), 7 (FX in and FX out) and 9 (scrubbing on the Stage view). Session 5 here adds one
   field to its lanes, a dip on a Position lane.
 - **[Looks in cues](looks-in-cues-plan.md)** changes how a cue holds a Look. Session 3 here finds where a position is
@@ -188,7 +188,7 @@ the next; whoever merges the last fills its own.
 
 ### Session 4 — Distance and speed on the Position lane
 
-**Needs:** cjcormack/lighting7 docs/plans/cue-transitions-plan.md session 4 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/cue-transitions-plan.md session 4 merged
 
 - **One measurement:** the transition's read gives each head's move by session 1's function, over its Position lane's
   time, start and curve. An FX starting or ending is still rated over the cue's own fade until session 6. The ▲ and the
@@ -204,7 +204,7 @@ the next; whoever merges the last fills its own.
 
 ### Session 5 — Dip it
 
-**Needs:** cjcormack/lighting7 docs/plans/cue-transitions-plan.md session 5 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/cue-transitions-plan.md session 5 merged
 
 - **The field:** a dip on a Position lane, for the kind, a group or a fixture, resolved field by field as its others are. In
   the lane's storage, its limits, sync (the next free version) and `timeline/edit`.
@@ -226,7 +226,7 @@ the next; whoever merges the last fills its own.
 
 ### Session 6 — Slow it down
 
-**Needs:** cjcormack/lighting7 docs/plans/cue-transitions-plan.md session 7 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/cue-transitions-plan.md session 7 merged
 
 - **The button:** pick a top speed, and the desk sets the lane's time so the move stays at or under it, its curve
   included. On a swing or a turn-over that is the head's Position lane, and the speed starts at 20° a second, which D1
@@ -251,7 +251,7 @@ the next; whoever merges the last fills its own.
 
 ### Session 7 — The path on the Stage view
 
-**Needs:** cjcormack/lighting7 docs/plans/cue-transitions-plan.md session 9 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/cue-transitions-plan.md session 9 merged
 
 - **The line (D6):** while the *Transition* tab is open and *Show on stage* is lit, where each lit mover's beam lands
   through the transition, from the frames the tab already fetches for scrubbing, so lanes and dips are in it. Thicker where
