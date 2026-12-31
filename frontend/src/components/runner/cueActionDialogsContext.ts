@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { CopyTimingTarget } from '@/components/cues/CopyTimingSheet'
 import type { CueToDelete } from '@/components/cues/CueDeleteDialog'
 import type { UpdateStageTarget } from '@/components/cues/UpdateStageDialog'
 
@@ -12,6 +13,8 @@ export interface CueActionDialogOpeners {
   openDelete: (projectId: number, cues: CueToDelete[]) => void
   /** *Update stage…*'s confirm, which reads its counts from a dry run (show-cue-editing plan D11). */
   openUpdateStage: (target: UpdateStageTarget) => void
+  /** *Copy timing to…*, whose first cue lends its transition lanes, fade and curve. */
+  openCopyTiming: (target: CopyTimingTarget) => void
   /** Ask to unlock; [onUnlock] lifts the lock when the operator says yes. */
   openUnlock: (onUnlock: () => void) => void
 }

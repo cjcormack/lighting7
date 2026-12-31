@@ -93,6 +93,7 @@ internal class CueReading(private val state: State) {
             else notCarried += "fadeSeconds: a fade of $seconds s, over the ${MAX_CUE_SECONDS.toInt()} s create_cue takes"
         }
         if (cue.fadeCurve != EasingCurve.LINEAR.name) put("fadeCurve", cue.fadeCurve)
+        if (cue.transition.isNotEmpty()) put("transition", toolTransition(cue.transition))
         if (cue.layers.isNotEmpty()) putJsonArray("layers") { cue.layers.forEach { add(layerArguments(it, notCarried)) } }
         if (cue.attributeAssignments.isNotEmpty()) {
             putJsonArray("values") { cue.attributeAssignments.forEach { add(valueArguments(it, notCarried)) } }
@@ -141,7 +142,6 @@ internal class CueReading(private val state: State) {
             }
         }
         if (cue.triggers.isNotEmpty()) notCarried += "triggers: ${cue.triggers.size} script trigger(s), which create_cue does not take"
-        if (cue.transition.isNotEmpty()) notCarried += "transition: ${cue.transition.size} lane(s), which create_cue does not take"
         if (cue.stomp) notCarried += "stomp: the cue stomps, which create_cue does not set"
     }
 
@@ -254,7 +254,7 @@ internal fun toolValueOf(attribute: String, literal: String): String {
 internal val getCueTool = ToolDef(
     name = "get_cue",
     description = "Read one cue by id in create_cue's shapes: its layers (with targets, amount, blend and mask), its own values, " +
-        "ad-hoc FX, scenery, events, speed masters, move in dark, notes and fade. 'cue' is create_cue's arguments for the same " +
+        "ad-hoc FX, scenery, events, speed masters, move in dark, notes, fade and transition lanes (get_cue_transition says what they do on a GO). 'cue' is create_cue's arguments for the same " +
         "cue: change what you want and pass it to create_cue under a new name to make a variant. Values come back as the literal each head holds — 'dmx:' for a level or a " +
         "slot, 'pos:' for a position, a hex for a colour, 'pal:{uuid}' for a palette reference. 'entries' lists the stacks it " +
         "sits in, each with its entryId, number and follow; 'notCarried' names anything stored on it that create_cue cannot set.",

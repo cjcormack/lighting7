@@ -23,6 +23,7 @@ const blindOn = vi.fn()
 let preview: { uses: CueUses[] } | undefined
 let running = false
 let edited = false
+let noStacks = false
 const updateStage = vi.fn()
 
 vi.mock('@/store/cues', () => ({
@@ -38,7 +39,7 @@ vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => edited }))
 vi.mock('@/store/cueStacks', () => ({
   useProjectProgramStateQuery: () => ({ data: { activeStackId: running ? 7 : null, canEdit: true } }),
   useProjectCueStackListQuery: () => ({
-    data: [
+    data: noStacks ? [] : [
       { id: 7, name: 'Act 1', type: 'STACK', cues: [cueRow(1), cueRow(2)] },
       { id: 8, name: 'Act 2', type: 'STACK', cues: [] },
       { id: 9, name: '—', type: 'SEPARATOR', cues: [] },
@@ -54,6 +55,9 @@ vi.mock('@/components/programmer/useInclude', () => ({
 }))
 vi.mock('@/components/programmer/RecordSheet', () => ({
   RecordSheet: (p: { targetCueId: number }) => <div data-testid="record-sheet">{p.targetCueId}</div>,
+}))
+vi.mock('@/components/cues/CopyTimingSheet', () => ({
+  CopyTimingSheet: (p: { target: { cues: { cueId: number }[] } }) => <div data-testid="copy-timing">{p.target.cues.map((c) => c.cueId).join()}</div>,
 }))
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -103,6 +107,7 @@ beforeEach(() => {
   running = false
   elsewhere = null
   edited = false
+  noStacks = false
   updateStage.mockReturnValue(landed({ rows: 3, fx: { edited: 1, stopped: 1, started: 0 }, fadeMs: 2000, curve: 'LINEAR' }))
   preview = undefined
   sendEdit.mockImplementation((edit) =>
@@ -417,6 +422,7 @@ describe('CueActions', () => {
       'Delete…',
       'Add to stack…',
       'Move to stack…',
+      'Copy timing to…',
       'Copy OSC address',
       'Assign to surface…',
       'Copy link',
@@ -429,6 +435,28 @@ describe('CueActions', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Assign to surface…' }))
     expect(assignTargetNow()).toEqual({ name: 'Q1 · Opener', subjects: [{ type: 'record', kind: 'CUE', uuid: 'cue-1' }], projectId: 1 })
     closeAssignToSurface()
+  })
+
+  it('Copy timing to… opens on every row, and locked asks to unlock', async () => {
+    const { unmount } = draw({ host: 'timeline', rows: ROWS })
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy timing to…' }))
+    expect(screen.getByTestId('copy-timing')).toHaveTextContent('1,2')
+    unmount()
+    draw({ host: 'bar', rows: ROWS, locked: true, onRequestUnlock: vi.fn() })
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy timing to…' }))
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Unlock the show to edit?')
+    expect(screen.queryByTestId('copy-timing')).toBeNull()
+  })
+
+  it('Copy timing to… is off, saying why, in a show with no stack', async () => {
+    noStacks = true
+    draw({ host: 'table', rows: [{ ...ROWS[0], cueNumber: null, entryId: null, stackId: null }] })
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    const item = await screen.findByRole('menuitem', { name: 'Copy timing to…' })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveAttribute('title', 'No stack in this show to copy it through')
   })
 
   it('draws no Copy link in remote mode, whose origin only the cloud’s shell can open', async () => {

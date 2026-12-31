@@ -1277,11 +1277,13 @@ sides must answer alike, so a changed rule here needs a case there.
 | `transitionSet {cueId, lanes, entryId?, fromEntryId?}` | Writes the fields each of `lanes` gives over the cue's stored lane of its kind and target (`editTransition`), checked as a cue write's `transition` is: `null` clears a field, one absent stays, a lane left with nothing set goes, and a new one goes last. A lane named twice is a problem |
 | `transitionClear {cueId, kind?, target?, entryId?, fromEntryId?}` | Takes lanes away: with both, that lane; with `kind` alone, the kind's own and not its groups' and fixtures'; with `target` alone, every kind's for it; with neither, all of them |
 | `transitionStretch {cueId, toMs, entryId?, fromEntryId?}` | Scales every lane's `startMs`, `timeMs` and `perHeadMs` and the cue's fade by one ratio, each to the nearest 10 ms, so that going to `entryId` (else the cue's first place) from `fromEntryId` (else the entry above) takes `toMs`. The length it scales from is that GO's, cooked as the transition read cooks it (`transitionLength`). One that takes `toMs` already is left alone, its times off the 10 ms step included. A transition that takes no time, and one a lane or the fade would outgrow, is a problem |
-| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?, transition?, fadeDurationMs?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows, lanes or fade are left as they are, and a `null` fade is a snap. Stored orders are kept where they order the rows on their own, else renumbered by place |
+| `transitionShape {cueId, shape, entryId?, fromEntryId?}` | Puts a ready-made set of lanes in place of all the cue's (`TransitionShape`, `models/cueTiming.kt`): `LEAD_WITH_POSITION`, `OUT_THEN_IN`, `COLOUR_LAST` or `ROLL_ACROSS_HEADS`. Each lane's times are shares of the cue's fade. On a cue that snaps they are shares of 5 s and every lane gets a time, so what the shape names fades and the rest still snaps. The fade is left alone. A fade too long for the shape is a problem |
+| `transitionCopy {fromCueId, cueIds}` | Gives each of `cueIds` the lanes, fade and curve of `fromCueId`. All may be any cue of the project, in another stack or none. A lane for a group a cue does not use is copied all the same. Several cues are one History entry |
+| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?, transition?, fadeDurationMs?, fadeCurve?}` | The cue, any of the project's as a `transitionCopy` may have changed it, put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows, lanes, fade or curve are left as they are, and a `null` fade is a snap. Stored orders are kept where they order the rows on their own, else renumbered by place |
 
 The answer is `{changed, released: [{cueId, source, targets}], before: [{cueId, layers, adHocFx,
-scenery, attributeAssignments, transition, fadeDurationMs}], edited, states}`: the cues whose layers, FX, scenery, own rows,
-transition lanes or fade changed (compared whole, uuids included), each press's knock-on — another record's layers it narrowed or dropped, named on the
+scenery, attributeAssignments, transition, fadeDurationMs, fadeCurve}], edited, states}`: the cues whose layers, FX, scenery, own rows,
+transition lanes, fade or curve changed (compared whole, uuids included), each press's knock-on — another record's layers it narrowed or dropped, named on the
 pressed targets — each changed cue as the batch found it (what a `restore` puts back), and
 the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`),
 and each `stateCopy`'s outcome in op order.
@@ -1298,7 +1300,7 @@ stage* or its next GO. `CueStackTimelineHistoryTest` holds both.
 back, marking and announcing nothing; it alone answers `transitions: [{cueId, entryId, fromEntryId, lengthMs}]`, how long
 each GO the transition ops name would take. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue
-with no entry in the stack, a refused press (a generic palette with no target), a bad field, an FX
+with no entry in the stack (`transitionCopy` and `restore` take any cue of the project), a refused press (a generic palette with no target), a bad field, an FX
 row not in the cue, a scenery state its element refuses, a run key two of one cue's FX would share —
 and the batch rolls back. A message gives no cue or layer id: the Timeline's toast puts it after the
 cue's own name.

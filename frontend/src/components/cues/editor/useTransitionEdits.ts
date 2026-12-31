@@ -1,23 +1,15 @@
 import { useState } from 'react'
 import type { Cue, TransitionLane } from '@/api/cuesApi'
-import type { TimelineEditRefusal, TransitionEditOp, TransitionLaneEdit } from '@/api/stackTimelineApi'
+import type { TransitionEditOp, TransitionLaneEdit, TransitionShape } from '@/api/stackTimelineApi'
 import { useSentValue, cueField } from '@/hooks/useSentValue'
-import { formatError } from '@/lib/formatError'
-import { sendOutcome } from '@/lib/saveQueue'
-import { ownChanges } from '@/lib/saveQueue/ownChanges'
 import { secondsOf } from '@/lib/transition/transition'
 import { withEdits, withoutLanes, type LaneName } from '@/lib/transition/edit'
-import { useEditCueStackTimelineMutation, type TimelineEditAnswer } from '@/store/cueStacks'
+import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
-import { landStackCues, openCuesOf } from '@/store/stackCues'
-import { gestureOf, queueCueSave, savedCue, type CueSaved } from './queuedCueSave'
+import { gestureOf, savedCue, type CueSaved } from './queuedCueSave'
+import { useTransitionSave } from './useTransitionSave'
 
 const NO_LANES: readonly TransitionLane[] = []
-
-const editRefusal = (error: unknown): string => {
-  const problems = (error as { data?: Partial<TimelineEditRefusal> } | null)?.data?.problems
-  return problems?.length ? problems.map((p) => p.message).join('; ') : formatError(error)
-}
 
 export interface TransitionEdits {
   /** The cue's lanes, with every edit not saved yet. */
@@ -30,34 +22,22 @@ export interface TransitionEdits {
   stretch: (toMs: number, fromEntryId: number | null) => void
   /** A stretch is waiting for the desk, which alone knows how long the transition is. */
   stretching: boolean
+  /** Puts a ready-made shape's lanes in place of the cue's; its [label] names it in a refusal. */
+  shape: (shape: TransitionShape, label: string) => void
+  /** A shape is waiting for the desk, which works its lanes out. */
+  shaping: boolean
+  clearAll: () => void
 }
 
 /** The write door of a cue's transition, through the window's save queue: one request a gesture. */
 export function useTransitionEdits(projectId: number, stackId: number, cue: Cue): TransitionEdits {
-  const [edit] = useEditCueStackTimelineMutation()
   const { value: lanes, last, sent } = useSentValue<readonly TransitionLane[]>(cueField(projectId, cue.id, 'transition'), cue.transition ?? NO_LANES, cue.writesHeld)
   const [stretches, setStretches] = useState(0)
+  const [shapes, setShapes] = useState(0)
   const saved = savedCue(projectId, cue)
 
-  const save = (what: string, ops: TransitionEditOp[], { gesture = true, partOf, repeatable }: { gesture?: boolean; partOf?: string; repeatable?: () => boolean } = {}) =>
-    queueCueSave<TimelineEditAnswer>(saved, {
-      what,
-      gesture,
-      partOf,
-      repeatable,
-      endpoints: ['editCueStackTimeline'],
-      send: async (changeId, signal) => {
-        ownChanges.awaits(changeId)
-        const outcome = await sendOutcome(edit({ projectId, stackId, ops, open: openCuesOf([cue.id]), changeId, gesture: partOf }), signal, editRefusal)
-        const answer = outcome.kind === 'saved' ? outcome.answer : null
-        if (answer?.after != null) {
-          const { after, revision, writesHeld, changed } = answer
-          landStackCues(projectId, stackId, { ...after, revision, writesHeld }, { changed })
-        }
-        ownChanges.settled(changeId, answer?.after != null)
-        return outcome
-      },
-    })
+  const send = useTransitionSave(projectId, stackId)
+  const save = (what: string, ops: TransitionEditOp[], options?: Parameters<typeof send>[3]) => send(saved, what, ops, options)
 
   const write = (next: TransitionLane[], saving: Promise<CueSaved<TimelineEditAnswer>>) => {
     sent(next, saving, ({ answer }) => answer?.after?.cues?.find((c) => c.cue.id === cue.id)?.cue.transition)
@@ -84,5 +64,15 @@ export function useTransitionEdits(projectId: number, stackId: number, cue: Cue)
         .finally(() => setStretches((n) => n - 1))
     },
     stretching: stretches > 0,
+    shape: (shape, label) => {
+      setShapes((n) => n + 1)
+      save(label.toLowerCase(), [{ op: 'transitionShape', cueId: cue.id, shape }])
+        .catch(ignoreReportedError)
+        .finally(() => setShapes((n) => n - 1))
+    },
+    shaping: shapes > 0,
+    clearAll: () => {
+      if (last().length > 0) write([], save('every lane', [{ op: 'transitionClear', cueId: cue.id }]))
+    },
   }
 }

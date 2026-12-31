@@ -163,6 +163,7 @@ describe('CueEditor', () => {
       openDelete: vi.fn(),
       openUpdateStage: vi.fn(),
       openUnlock: vi.fn(),
+      openCopyTiming: vi.fn(),
     })
     const drawUnder = (dialogs: CueActionDialogOpeners, over: Partial<React.ComponentProps<typeof CueEditor>> = {}) =>
       render(

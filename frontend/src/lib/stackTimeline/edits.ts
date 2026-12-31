@@ -5,7 +5,7 @@ import type { TimelineColumn, TimelineFilled } from './model'
 
 /** The cues [ops] write. */
 export function editedCues(ops: readonly (TimelineEditOp | TransitionEditOp)[]): Set<number> {
-  return new Set(ops.flatMap((op) => (op.op === 'replace' ? op.cueIds : [op.op === 'stateCopy' ? op.to.cueId : op.cueId])))
+  return new Set(ops.flatMap((op) => (op.op === 'replace' || op.op === 'transitionCopy' ? op.cueIds : [op.op === 'stateCopy' ? op.to.cueId : op.cueId])))
 }
 
 /** Whether [ops] may move scenery, which tracks down the stack: the desk's `TRACKING_OPS`. */

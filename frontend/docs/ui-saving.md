@@ -230,6 +230,8 @@ lists, the request, what its answer says, and what else it moves.
 | A universe's address | Set on a form that waits, for this machine alone |
 | The Stage view's drags and focus | They draw their own drag, and save once at its end |
 | The Transition tab's *Stretch all* | Only the desk knows how long a transition is, which the ratio comes from. The tab takes no other edit until it answers. It goes through the queue, but is not sent again unasked |
+| The Transition tab's *Start from* shapes | The desk works a shape's lanes out, so the tab and Claude write the same ones. The tab takes no other edit until it answers. It goes through the queue. *No timing of its own* is drawn at once |
+| *Copy timing to…* | One change to many cues, in any stack, made on a form that closes as it is sent. It goes through the queue, and a toast says what it changed |
 | Riggings, stage regions, scene elements and saved viewpoints, in their forms | Each is set up one at a time on a form that waits, and no list is edited cell by cell |
 | Show settings, a run's kind, a project's name and stage size | One choice at a time, away from the cue list |
 | Busk pages, pads and the busk rig; cue slots; the Prompt Book's cover pages, marks and bookmarks; a Timeline's rig columns; a Look's set | They have their own drawing, older than the queue: most draw at once and go back on a refusal. One the desk does not answer is not held or sent again |

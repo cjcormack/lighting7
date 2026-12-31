@@ -38,7 +38,8 @@ vi.mock('@/components/history/historyActions', () => ({ onHistoryMoved: () => ()
 const notSaved = vi.hoisted(() => vi.fn())
 vi.mock('@/components/saves/notSaved', () => ({ sayNotSaved: notSaved, sayNotSentAgain: () => {} }))
 const openUnlock = vi.hoisted(() => vi.fn())
-vi.mock('@/components/runner/cueActionDialogs', () => ({ useCueActionDialogs: () => ({ openUnlock, local: null }) }))
+const openCopyTiming = vi.hoisted(() => vi.fn())
+vi.mock('@/components/runner/cueActionDialogs', () => ({ useCueActionDialogs: () => ({ openUnlock, openCopyTiming, local: null }) }))
 let PHONE = false
 vi.mock('@/hooks/usePhone', () => ({ usePhone: () => PHONE }))
 vi.mock('@/store/stageElements', () => ({ useStageElementListQuery: () => ({ data: [] }) }))
@@ -72,15 +73,15 @@ interface Gate {
 }
 const region = createRef<HTMLElement>()
 
-function draw(cue = makeCue(), { readOnlyReason = null, onRequestUnlock }: Gate = {}) {
+function draw(cue = makeCue(), gate: Gate = {}) {
   const store = configureStore({ reducer: { runner: runnerSlice.reducer } })
-  const tab = () => (
+  const tab = ({ readOnlyReason = null, onRequestUnlock }: Gate) => (
     <Provider store={store}>
       <CueTransitionTab cue={cue} projectId={1} readOnlyReason={readOnlyReason} region={region} onRequestUnlock={onRequestUnlock} />
     </Provider>
   )
-  const view = render(tab())
-  return { ...view, store, again: () => view.rerender(tab()) }
+  const view = render(tab(gate))
+  return { ...view, store, again: (now = gate) => view.rerender(tab(now)) }
 }
 
 const lane = (id: string) => document.querySelector<HTMLElement>(`[data-lane="${id}"]`)!
@@ -93,6 +94,7 @@ beforeEach(() => {
   asked.mockReset()
   notSaved.mockReset()
   openUnlock.mockReset()
+  openCopyTiming.mockReset()
   sent.length = 0
   answer = async () => ({ changed: [2], released: [], before: [], edited: [] })
   sentValues.reset()
@@ -577,6 +579,64 @@ describe('CueTransitionTab', () => {
       expect(screen.getByLabelText('Stretching')).toBeInTheDocument()
       await act(async () => done({ changed: [2], released: [], before: [], edited: [] }))
       await waitFor(() => expect(screen.queryByLabelText('Stretching')).toBeNull())
+    })
+
+    it('a shape goes at once to a cue with no lanes, and waits for the desk to work them out', async () => {
+      let done = (_: unknown) => {}
+      answer = () => new Promise((resolve) => (done = resolve))
+      draw(makeCue({ transition: [] }))
+      expect(screen.getByRole('button', { name: 'No timing of its own' })).toBeDisabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Colour last' }))
+      await isSent(1)
+      expect(ops()).toEqual([{ op: 'transitionShape', cueId: 2, shape: 'COLOUR_LAST' }])
+      expect(screen.getByRole('button', { name: 'Out then in' })).toBeDisabled()
+      await act(async () => done({ changed: [2], released: [], before: [], edited: [] }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Out then in' })).toBeEnabled())
+    })
+
+    it('a shape over lanes of the cue’s own asks first, as does taking them all away', async () => {
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Lead with position' }))
+      expect(screen.getByRole('alertdialog')).toHaveTextContent(/lanes of its own, which this replaces/)
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(sent).toHaveLength(0)
+      fireEvent.click(screen.getByRole('button', { name: 'Lead with position' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Replace the lanes' }))
+      await isSent(1)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'No timing of its own' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'No timing of its own' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Clear the lanes' }))
+      await isSent(2)
+      expect(ops()).toEqual([
+        { op: 'transitionShape', cueId: 2, shape: 'LEAD_WITH_POSITION' },
+        { op: 'transitionClear', cueId: 2 },
+      ])
+      expect(bar(FRONT)).toHaveAttribute('data-lane-bar', 'inherits')
+    })
+
+    it.each([
+      ['Lead with position', 'Replace the lanes'],
+      ['No timing of its own', 'Clear the lanes'],
+    ])('%s writes nothing where the show locks while it asks', (shape, confirm) => {
+      const { again } = draw()
+      fireEvent.click(screen.getByRole('button', { name: shape }))
+      again({ readOnlyReason: 'The show is locked', onRequestUnlock: vi.fn() })
+      fireEvent.click(screen.getByRole('button', { name: confirm }))
+      expect(openUnlock).toHaveBeenCalledTimes(1)
+      expect(sent).toHaveLength(0)
+      expect(bar(FRONT)).toHaveAttribute('data-lane-bar', 'own')
+    })
+
+    it('Copy timing to… opens from this cue, and locked asks to unlock as a shape does', () => {
+      const { unmount } = draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy timing to…' }))
+      expect(openCopyTiming).toHaveBeenCalledWith({ projectId: 1, cues: [{ cueId: 2, name: 'Ballroom', cueNumber: null, stackId: 7 }] })
+      unmount()
+      draw(makeCue(), { readOnlyReason: 'The show is locked', onRequestUnlock: vi.fn() })
+      fireEvent.click(screen.getByRole('button', { name: 'Copy timing to…' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Colour last' }))
+      expect(openUnlock).toHaveBeenCalledTimes(2)
+      expect(openCopyTiming).toHaveBeenCalledTimes(1)
     })
 
     it('locked, a drag, a key or a field asks to unlock and writes nothing', () => {

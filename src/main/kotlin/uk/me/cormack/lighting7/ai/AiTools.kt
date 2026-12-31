@@ -42,6 +42,7 @@ class AiTools(private val state: State) {
 
     private val programmer = ProgrammerTools(state)
     private val cueReading = CueReading(state)
+    private val transitions = CueTransitionTools(state)
     private val buskPads = BuskPadTools(state)
     private val buskLayout = BuskLayoutTools(state)
     private val surfaces = SurfaceTools(state)
@@ -64,6 +65,8 @@ class AiTools(private val state: State) {
         setShowRunTool,
         createCueTool,
         getCueTool,
+        getCueTransitionTool,
+        setCueTransitionTool,
         applyCueTool,
         stopCueTool,
         createCueStackTool,
@@ -120,6 +123,8 @@ class AiTools(private val state: State) {
                 "set_show_run" -> showTime.setShowRun(input)
                 "create_cue" -> executeCreateCue(input)
                 "get_cue" -> cueReading.getCue(input)
+                "get_cue_transition" -> transitions.getCueTransition(input)
+                "set_cue_transition" -> transitions.setCueTransition(input)
                 "apply_cue" -> executeApplyCue(input)
                 "stop_cue" -> executeStopCue(input)
                 "create_cue_stack" -> executeCreateCueStack(input)
@@ -1460,6 +1465,7 @@ class AiTools(private val state: State) {
         }.orEmpty()
         val moveInDark = parseToolCueMoveInDark(input["moveInDark"], CueMoveInDarkSettings.DEFAULT)
             .getOrElse { return errorResult(it.message ?: "Invalid moveInDark") }
+        val transition = parseToolTransition(input["transition"]).getOrElse { return errorResult(it.message!!) }
         var refusal: String? = null
         var priorities: StackEntryPositions = emptyMap()
         val created = transaction(state.database) {
@@ -1474,6 +1480,7 @@ class AiTools(private val state: State) {
                 this.fadeCurve = fadeCurve
                 this.speedMasters = speedMasters
                 moveInDarkSettings = moveInDark
+                this.transition = transition
             }
             writeCueChildren(newCue, adHocFx, assignments, layers = layers, created = true, registry = state.show.fxRegistry)
             replaceCueScenery(newCue, scenery)

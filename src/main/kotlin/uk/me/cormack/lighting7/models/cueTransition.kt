@@ -68,6 +68,9 @@ object TransitionLimits {
     val ORDERS: List<String> = SpreadOrder.availableOrders - setOf("PING_PONG", "UNIFIED")
 }
 
+/** How long a transition may be stretched to take. */
+val STRETCH_TO_MS: LongRange = TransitionLimits.STRETCH_STEP_MS..TransitionLimits.MAX_START_MS + TransitionLimits.MAX_TIME_MS
+
 const val CODE_TRANSITION_INVALID = "TRANSITION_INVALID"
 
 /** A refused `transition`, naming every problem. */
@@ -222,7 +225,8 @@ private fun parseTransitionLane(raw: JsonElement, at: String, problems: MutableL
     return lane.takeIf { problems.size == before }
 }
 
-private fun parseLaneTarget(raw: JsonElement, at: String, problems: MutableList<String>): CueTargetDto? {
+/** The group or fixture [raw] names, trimmed as it is stored, or null after a problem. */
+internal fun parseLaneTarget(raw: JsonElement, at: String, problems: MutableList<String>): CueTargetDto? {
     val body = raw as? JsonObject
     fun text(field: String) = (body?.get(field) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
     val type = text("type")

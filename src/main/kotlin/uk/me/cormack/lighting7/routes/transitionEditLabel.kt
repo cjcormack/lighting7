@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.routes
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.cueGoLabel
 import uk.me.cormack.lighting7.models.ColourPath
@@ -12,14 +13,16 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TransitionKind
 import uk.me.cormack.lighting7.models.TransitionLaneDto
+import uk.me.cormack.lighting7.models.TransitionShape
 import uk.me.cormack.lighting7.models.entriesOf
+import uk.me.cormack.lighting7.models.entrySlotsOf
 import uk.me.cormack.lighting7.models.sameLane
 import uk.me.cormack.lighting7.show.Fixtures
 import java.math.BigDecimal
 
 // What the show history calls an edit of a cue's transition: *Q13: Colour starts at 1.5s*.
 
-private val TRANSITION_OPS = setOf("transitionSet", "transitionClear", "transitionStretch")
+private val TRANSITION_OPS = setOf("transitionSet", "transitionClear", "transitionStretch", "transitionShape")
 
 private val KIND_WORDS = mapOf(
     TransitionKind.UP to "Intensity up",
@@ -32,25 +35,38 @@ private val KIND_WORDS = mapOf(
 )
 
 /**
- * The label of a batch of [ops] that changed one cue's transition and nothing else, [before] being the changed
- * cues as it found them; null for any other batch. Must run inside the batch's transaction.
+ * The label of a batch of [ops] that changed one cue's transition and nothing else, or copied one cue's timing to
+ * others, [before] being the changed cues as it found them; null for any other batch. Must run inside the batch's transaction.
  */
 internal fun transitionEditLabel(fixtures: Fixtures, stack: DaoCueStack, ops: List<JsonObject>, before: List<TimelineCueSnapshotDto>): String? {
     val names = ops.map { (it["op"] as? JsonPrimitive)?.contentOrNull }
+    ops.singleOrNull()?.takeIf { names.single() == "transitionCopy" }?.let { return copyLabel(stack, it, before) }
     if (names.any { it !in TRANSITION_OPS }) return null
     val found = before.singleOrNull() ?: return null
     val cue = DaoCue.findById(found.cueId) ?: return null
-    val entry = entriesOf(stack).firstOrNull { it.cueId == found.cueId }
-    val what = if ("transitionStretch" in names) {
-        val toMs = (ops.last { (it["op"] as? JsonPrimitive)?.contentOrNull == "transitionStretch" }["toMs"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return null
-        "Stretched to ${secondsOf(toMs)}"
-    } else {
-        lanesChanged(found.transition, cue.transition) { target ->
+    fun lastOf(op: String, field: String) = (ops.last { (it["op"] as? JsonPrimitive)?.contentOrNull == op }[field] as? JsonPrimitive)?.contentOrNull
+    val what = when {
+        "transitionStretch" in names -> "Stretched to ${secondsOf(lastOf("transitionStretch", "toMs")?.toLongOrNull() ?: return null)}"
+        names.last() == "transitionShape" -> TransitionShape.ofOrNull(lastOf("transitionShape", "shape").orEmpty())?.label ?: return null
+        else -> lanesChanged(found.transition, cue.transition) { target ->
             if (target.type == "group") target.key
             else runCatching { fixtures.untypedGroupableFixture(target.key) }.getOrNull()?.displayName ?: target.key
         }
     }
-    return "${cueGoLabel(entry, cue)}: $what"
+    return "${goLabel(stack, cue)}: $what"
+}
+
+private fun copyLabel(stack: DaoCueStack, op: JsonObject, before: List<TimelineCueSnapshotDto>): String? {
+    if (before.isEmpty()) return null
+    val from = (op["fromCueId"] as? JsonPrimitive)?.intOrNull?.let(DaoCue::findById) ?: return null
+    val to = before.singleOrNull()?.let { DaoCue.findById(it.cueId) }?.let { goLabel(stack, it) } ?: "${before.size} cues"
+    return "Copied timing from ${goLabel(stack, from)} to $to"
+}
+
+/** [cue] by its number in [stack], else at its first place in the show. */
+private fun goLabel(stack: DaoCueStack, cue: DaoCue): String {
+    val cueId = cue.id.value
+    return cueGoLabel(entriesOf(stack).firstOrNull { it.cueId == cueId } ?: entrySlotsOf(listOf(cueId))[cueId]?.firstOrNull()?.entry, cue)
 }
 
 private fun lanesChanged(before: List<TransitionLaneDto>, after: List<TransitionLaneDto>, nameOf: (CueTargetDto) -> String): String {

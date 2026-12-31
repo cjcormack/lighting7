@@ -34,6 +34,7 @@ import uk.me.cormack.lighting7.models.CueAdHocFxDto
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueLayerDto
 import uk.me.cormack.lighting7.models.CueTargetDto
+import uk.me.cormack.lighting7.models.CueTiming
 import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueAdHocFxEntity
@@ -46,6 +47,7 @@ import uk.me.cormack.lighting7.models.PaletteFxDto
 import uk.me.cormack.lighting7.models.PaletteRowDto
 import uk.me.cormack.lighting7.models.TransitionKind
 import uk.me.cormack.lighting7.models.TransitionLaneDto
+import uk.me.cormack.lighting7.models.timing
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -1205,6 +1207,74 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
         assertEquals(3, refusal.problems.count { it.op == 0 }, refusal.error)
         assertEquals(ops.indices.toSet(), refusal.problems.mapTo(HashSet()) { it.op }, refusal.error)
         assertEquals(listOf<Long?>(1_000, 500_000), lanesOf(slow).map { it.timeMs })
+    }
+
+    @Test
+    fun `transitionShape replaces the lanes, and gives a snap cue's times of their own`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(level("hex-1", 255)))
+        fun shape(name: String) = transitionOp("transitionShape", q1, """{"shape":"$name"}""")
+
+        seedTransition(q1, 2_000, TransitionLaneDto(TransitionKind.BEAM, hex1, timeMs = 100))
+        val answer = client.edit(act, shape("LEAD_WITH_POSITION"))
+        assertEquals(listOf(TransitionKind.UP, TransitionKind.COLOUR, TransitionKind.POSITION, TransitionKind.BEAM), lanesOf(q1).map { it.kind })
+        assertEquals(TransitionLaneDto(TransitionKind.UP, startMs = 800), lanesOf(q1).first())
+        assertEquals(2_000, fadeOf(q1))
+        assertEquals(1, answer.before.single().transition.size)
+        assertEquals(2_800, client.edit(act, shape("LEAD_WITH_POSITION"), dryRun = true).transitions.single().lengthMs)
+
+        seedTransition(q1, null)
+        client.edit(act, shape("LEAD_WITH_POSITION"))
+        assertEquals(TransitionLaneDto(TransitionKind.UP, startMs = 2_000, timeMs = 5_000), lanesOf(q1).first())
+        assertEquals(null, fadeOf(q1))
+
+        seedTransition(q1, 590_000)
+        val refusal = client.editRaw(act, listOf(shape("ROLL_ACROSS_HEADS"), shape("SPIRAL"))).body<TimelineEditRefusal>()
+        assertEquals(listOf(0, 1), refusal.problems.map { it.op }, refusal.error)
+        assertTrue("COLOUR_LAST" in refusal.problems.last().message, refusal.error)
+        assertEquals(emptyList(), lanesOf(q1))
+    }
+
+    @Test
+    fun `transitionCopy gives lanes, fade and curve to cues of other stacks, a shared one and a loose one, whatever they use`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val other = client.stack("Act 2")
+        val from = client.cue(act, "Q1")
+        val shared = client.cue(act, "Q2")
+        val far = client.cue(other, "Q1")
+        val loose = client.cue(null, "Loose")
+        transaction(state.database) { DaoCueStackEntry.new { stack = DaoCueStack[other]; cue = DaoCue[shared]; ordinal = 10.0; cueNumber = "9" } }
+        val lane = TransitionLaneDto(TransitionKind.POSITION, CueTargetDto("group", "elsewhere"), startMs = 700)
+        seedTransition(from, 3_000, lane)
+        transaction(state.database) { DaoCue[from].fadeCurve = "SINE_OUT" }
+        fun copyTo(vararg cueIds: Int) = Json.parseToJsonElement("""{"op":"transitionCopy","fromCueId":$from,"cueIds":${cueIds.toList()}}""").jsonObject
+
+        val answer = client.edit(act, copyTo(shared, far, loose, from))
+        assertEquals(listOf(shared, far, loose), answer.changed)
+        val timing = CueTiming(listOf(lane), 3_000, "SINE_OUT")
+        assertEquals(listOf(timing, timing, timing), transaction(state.database) { listOf(shared, far, loose).map { DaoCue[it].timing } })
+        assertTrue(client.edit(act, copyTo(shared, far)).changed.isEmpty())
+
+        val before = answer.before.first()
+        assertEquals(EasingCurve.LINEAR, before.fadeCurve)
+        client.edit(act, *answer.before.map(::restoreOf).toTypedArray())
+        val untimed = CueTiming(emptyList(), null, "LINEAR")
+        assertEquals(listOf(untimed, untimed, untimed), transaction(state.database) { listOf(shared, far, loose).map { DaoCue[it].timing } })
+        transaction(state.database) { DaoCue[shared].timing = timing.copy(curve = "QUAD_IN") }
+        assertEquals(listOf(shared), client.edit(act, copyTo(shared)).changed, "the curve alone is a change")
+        assertEquals("QUAD_IN", transaction(state.database) { DaoCue[shared].timing = timing.copy(curve = "QUAD_IN"); DaoCue[shared].fadeCurve })
+        client.edit(act, JsonObject(restoreOf(before) - "fadeCurve"))
+        assertEquals("QUAD_IN", transaction(state.database) { DaoCue[shared].fadeCurve })
+
+        for (bad in listOf(copyTo(), copyTo(999_999), JsonObject(copyTo(far) + ("fromCueId" to JsonPrimitive(999_999))))) {
+            assertEquals(HttpStatusCode.BadRequest, client.editRaw(act, listOf(bad)).status, "$bad")
+        }
     }
 
     private suspend fun HttpClient.stackEntries(stackId: Int): Map<Int, Int> =

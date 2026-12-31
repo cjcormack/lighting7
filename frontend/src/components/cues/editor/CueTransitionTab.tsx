@@ -10,7 +10,7 @@ import { usePhone } from '@/hooks/usePhone'
 import { cueField, useSentValue } from '@/hooks/useSentValue'
 import { cn } from '@/lib/utils'
 import type { EasingCurve } from '@/lib/easing'
-import type { TransitionLaneEdit } from '@/api/stackTimelineApi'
+import type { TransitionLaneEdit, TransitionShape } from '@/api/stackTimelineApi'
 import {
   drawnWith,
   editsOf,
@@ -25,6 +25,7 @@ import {
   type LaneFields,
 } from '@/lib/transition/edit'
 import { changesInFull, laneRowsOf, type LaneRow } from '@/lib/transition/rows'
+import { TRANSITION_SHAPES } from '@/lib/transition/shapes'
 import {
   barOf,
   changeAt,
@@ -55,6 +56,7 @@ import { selectStackRunner, type runnerSlice } from '@/store/runnerSlice'
 import { useStageElementListQuery } from '@/store/stageElements'
 import { useRefusedEditKeys } from './editorIsolation'
 import { laneName, LaneReadOut, TransitionLaneFields } from './TransitionLaneFields'
+import { TransitionShapes } from './TransitionShapes'
 import { useTransitionEdits } from './useTransitionEdits'
 
 /** Why the tab takes no edit, and what lifts it. */
@@ -186,7 +188,7 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
   const { value: curve } = useSentValue(cueField(projectId, cue.id, 'curve'), cue.fadeCurve, cue.writesHeld)
   const readOnly = readOnlyReason != null
   const unlock = useRefusedEditKeys({ region, readOnly, onRequestUnlock })
-  const { openUnlock, local: dialogs } = useCueActionDialogs()
+  const { openUnlock, openCopyTiming, local: dialogs } = useCueActionDialogs()
   const refuse = () => {
     if (onRequestUnlock != null) openUnlock(onRequestUnlock)
     else toast.error(readOnlyReason, { id: 'transition-read-only' })
@@ -213,7 +215,7 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const selected = rows.filter((r) => picked.has(r.id))
   const editable = selected.filter(isEditable)
-  const canEdit = !readOnly && !door.stretching
+  const canEdit = !readOnly && !door.stretching && !door.shaping
 
   const nameOf = (chosen: readonly LaneRow[]) => (chosen.length === 1 ? laneName(chosen[0]) : `${chosen.length} lanes`)
   const startGesture = (by: Gesture['by'], part: BarPart, chosen: ReadonlySet<string>): Gesture => ({ by, part, read, rows, lanes: door.lanes, scale, selected: chosen, byMs: 0, edits: [] })
@@ -245,6 +247,18 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
   const stretch = (toMs: number) => {
     finish(true)
     door.stretch(toMs, answered.fromEntryId ?? null)
+  }
+  const startFrom = (shape: TransitionShape | null) => {
+    finish(false)
+    // The show can lock while the confirm is open.
+    if (readOnly) return refuse()
+    if (!canEdit) return
+    if (shape == null) door.clearAll()
+    else door.shape(shape, TRANSITION_SHAPES.find((s) => s.shape === shape)!.label)
+  }
+  const copyTiming = () => {
+    finish(true)
+    openCopyTiming({ projectId, cues: [{ cueId: cue.id, name: cue.name, cueNumber: cue.cueNumber ?? null, stackId }] })
   }
   // A key held as the tab goes has still moved its lane; a bar held then is let go where it was.
   const leaving = useRef<(() => void) | null>(null)
@@ -400,6 +414,7 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
           <LaneReadOut row={selected[0]} reason={readOnlyReason ?? undefined} onRefused={readOnly && isEditable(selected[0]) ? refuse : undefined} />
         )
       )}
+      <TransitionShapes laneCount={door.lanes.length} disabled={!readOnly && !canEdit} onRefused={readOnly ? refuse : undefined} onShape={startFrom} onCopy={copyTiming} />
       <Length read={read} stretching={door.stretching} canEdit={canEdit} onStretch={stretch} />
       <Warnings read={read} />
     </div>

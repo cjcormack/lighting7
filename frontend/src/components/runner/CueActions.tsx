@@ -15,6 +15,7 @@ import {
   Play,
   RefreshCw,
   SquarePen,
+  Timer,
   Trash2,
   Zap,
 } from 'lucide-react'
@@ -168,7 +169,7 @@ interface CueActionsProps {
  *   `onDuplicated`; over several rows, each in row order. **Remove from stack**
  *   deletes the entry and keeps the cue. **Delete…** is the D8 confirm, one for all the rows.
  *   **⋯** holds *Add to stack…*, *Move to stack…* — the entry whole, number, follow and anchor with
- *   it — and *Copy link*, and for a cue in a running-order stack off the playhead *Go to this cue
+ *   it — *Copy timing to…* and *Copy link*, and for a cue in a running-order stack off the playhead *Go to this cue
  *   now*, from the page's `CueGoTo`.
  * - **Locked, only Blind edit works** (D8, §4.6): every other action asks to unlock, or is disabled
  *   with the reason where the lock is not the operator's to lift. Over several rows the one-cue
@@ -377,6 +378,7 @@ export const CueActions = memo(function CueActions({
     move:
       editReason ??
       (severalPlaces ? severalReason : placed.length === 0 ? unplacedReason : moveChoices.length === 0 ? 'No other stack' : null),
+    copyTiming: editReason ?? (runnable.length === 0 ? 'No stack in this show to copy it through' : null),
     link: lockReason ?? oneReason ?? (one?.entryId == null ? unplacedReason : null),
   }
 
@@ -517,6 +519,14 @@ export const CueActions = memo(function CueActions({
           ))}
         </DropdownMenuSubContent>
       </DropdownMenuSub>
+      <DropdownMenuItem
+        disabled={reasons.copyTiming != null}
+        title={reasons.copyTiming ?? (rows.length > 1 ? 'Give the other cues the first one’s transition lanes, fade and curve' : 'Give other cues this one’s transition lanes, fade and curve')}
+        onSelect={guarded(() => dialogs.openCopyTiming({ projectId, cues: rows }))}
+      >
+        <Timer className="size-3.5" />
+        Copy timing to…
+      </DropdownMenuItem>
       {/* The addresses QLab sends to reach this place and this cue (lighting7 OSC plan §4). */}
       {one != null && unsavedReason == null && (
         <CopyOscAddressMenu

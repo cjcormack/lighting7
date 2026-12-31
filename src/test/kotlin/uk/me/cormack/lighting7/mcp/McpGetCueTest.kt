@@ -77,6 +77,8 @@ class McpGetCueTest : RouteIntegrationTest() {
         "notes":"Dawn breaks",
         "fadeSeconds":2.5,
         "fadeCurve":"SINE_IN_OUT",
+        "transition":[{"kind":"COLOUR","target":{"type":"group","key":"Wash"},"startSeconds":1.25,"timeSeconds":2,"curve":"SINE_IN",
+            "perHeadSeconds":0.4,"order":"REVERSE","colourPath":"SHORT","settingsAt":"END"},{"kind":"FX_IN","startSeconds":2}],
         "layers":[
             {"lookId":$lookId,"blendMode":"MAX","amount":0.75,"attributeMask":"INTENSITY"},
             {"paletteId":$paletteId,"targets":[{"type":"group","key":"Wash"}],"sortOrder":3}
@@ -117,6 +119,12 @@ class McpGetCueTest : RouteIntegrationTest() {
         assertEquals("Dawn breaks", cue["notes"]!!.jsonPrimitive.content)
         assertEquals(2.5, cue["fadeSeconds"]!!.jsonPrimitive.double)
         assertEquals("SINE_IN_OUT", cue["fadeCurve"]!!.jsonPrimitive.content)
+
+        val (colour, fxIn) = cue["transition"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("Wash", colour["target"]!!.jsonObject["key"]!!.jsonPrimitive.content)
+        assertEquals(1.25, colour["startSeconds"]!!.jsonPrimitive.double)
+        assertEquals(0.4, colour["perHeadSeconds"]!!.jsonPrimitive.double)
+        assertEquals(setOf("kind", "startSeconds"), fxIn.keys)
 
         val layers = cue["layers"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("MAX", "OVERRIDE"), layers.map { it["blendMode"]!!.jsonPrimitive.content })

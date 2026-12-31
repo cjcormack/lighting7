@@ -1800,6 +1800,7 @@ class SetupTools(
         val speedMasters: List<CueSpeedMasterDto>,
         val shareCueId: Int? = null,
         val moveInDark: CueMoveInDarkSettings = CueMoveInDarkSettings.DEFAULT,
+        val transition: List<TransitionLaneDto> = emptyList(),
     )
 
     private fun buildCueStack(input: JsonObject, target: ToolProject): ToolExecutionResult {
@@ -1933,13 +1934,17 @@ class SetupTools(
                 if (marker) rowProblems += "a marker cannot carry moveInDark: it lights nothing"
                 parseToolCueMoveInDark(raw, CueMoveInDarkSettings.DEFAULT).getOrElse { rowProblems += it.message!!; null }
             } ?: CueMoveInDarkSettings.DEFAULT
+            val transition = row["transition"]?.takeIf { it !is JsonNull }?.let { raw ->
+                if (marker) rowProblems += "a marker cannot carry a transition: it is never gone to"
+                parseToolTransition(raw).getOrElse { rowProblems += it.message!!; null }
+            }.orEmpty()
             val place = rowPlace(row, target, context.places, rowProblems)
             if (rowProblems.isNotEmpty()) {
                 problems += rowProblems.map { "$where: $it" }
                 null
             } else ShowCue(
                 number.takeUnless { marker }, name, row.string("notes")?.trim()?.takeIf { it.isNotEmpty() }, fade, curve, follow, marker,
-                layers, values, place, scenery, events, speedMasters, moveInDark = cueMoveInDark,
+                layers, values, place, scenery, events, speedMasters, moveInDark = cueMoveInDark, transition = transition,
             )
         }
         if (problems.isNotEmpty()) return rejected(problems)
@@ -1978,6 +1983,7 @@ class SetupTools(
                     fadeCurve = spec.fadeCurve
                     speedMasters = spec.speedMasters
                     moveInDarkSettings = spec.moveInDark
+                    transition = spec.transition
                 }.also { cue ->
                     writeCueChildren(cue, attributeAssignments = spec.values?.asCueAssignments().orEmpty(), layers = spec.layers, created = true, registry = state.show.fxRegistry)
                     replaceCueScenery(cue, spec.scenery)
@@ -2077,7 +2083,7 @@ class SetupTools(
         row.string("name")?.trim()?.takeIf { it.isNotEmpty() && it != cueName }?.let {
             rowProblems += "a shared cue keeps its own name ('$cueName'): leave name out"
         }
-        val content = listOf("notes", "fadeSeconds", "fadeCurve", "marker", "layers", "values", "scenery", "events", "speedMasters", "moveInDark")
+        val content = listOf("notes", "fadeSeconds", "fadeCurve", "marker", "layers", "values", "scenery", "events", "speedMasters", "moveInDark", "transition")
             .filter { row[it]?.let(::saysNothing) == false }
         if (content.isNotEmpty()) {
             rowProblems += "${content.joinToString()} would change the cue in every place it plays: a shared row takes only number, " +
