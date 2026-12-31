@@ -24,6 +24,7 @@ const ORDERS = ORDER_OPTIONS.filter((order) => order !== 'PING_PONG' && order !=
 
 const curveLabel = (curve: EasingCurve): string => CUE_CURVE_OPTIONS.find((o) => o.value === curve)?.label ?? curve
 const hasSettings = (row: LaneRow) => row.kind === 'COLOUR' || row.kind === 'BEAM'
+const hasHeads = (row: LaneRow) => row.kind !== 'FX_IN' && row.kind !== 'FX_OUT'
 
 /** A lane by its full name: *Colour*, *Intensity up · Front*. */
 export const laneName = (row: LaneRow): string => (row.kind == null || row.target == null ? row.label : `${KIND_LABEL[row.kind]} · ${row.label}`)
@@ -133,23 +134,27 @@ export function TransitionLaneFields({
           </Select>
         </Field>
       )}
-      <Field label="Each head later by" from={from('perHeadFrom')}>
-        {time('perHeadMs', 'Each head later by', parsePerHead)}
-      </Field>
-      <Field label="Order" from={from('orderFrom')}>
-        <Select value={shared(rows, (row) => row.times.order) ?? ''} onValueChange={(order) => onSet({ order })} disabled={!rolls}>
-          <SelectTrigger size="sm" aria-label="Lane order" title={rolls ? undefined : 'Every head starts together: say how much later each one is first'} className="h-7 text-xs data-[size=sm]:h-7">
-            <SelectValue placeholder="Mixed" />
-          </SelectTrigger>
-          <SelectContent>
-            {ORDERS.map((order) => (
-              <SelectItem key={order} value={order}>
-                {orderLabel(order)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+      {rows.every(hasHeads) && (
+        <>
+          <Field label="Each head later by" from={from('perHeadFrom')}>
+            {time('perHeadMs', 'Each head later by', parsePerHead)}
+          </Field>
+          <Field label="Order" from={from('orderFrom')}>
+            <Select value={shared(rows, (row) => row.times.order) ?? ''} onValueChange={(order) => onSet({ order })} disabled={!rolls}>
+              <SelectTrigger size="sm" aria-label="Lane order" title={rolls ? undefined : 'Every head starts together: say how much later each one is first'} className="h-7 text-xs data-[size=sm]:h-7">
+                <SelectValue placeholder="Mixed" />
+              </SelectTrigger>
+              <SelectContent>
+                {ORDERS.map((order) => (
+                  <SelectItem key={order} value={order}>
+                    {orderLabel(order)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </>
+      )}
       {rows.every((row) => row.kind === 'COLOUR') && (
         <Field label="Colour path" from={from('pathFrom')}>
           <Select value={shared(rows, (row) => row.times.colourPath) ?? ''} onValueChange={(path) => onSet({ colourPath: path as ColourPath })}>
@@ -185,7 +190,7 @@ export function TransitionLaneFields({
 /** A lane's times to read, and where each comes from. [onRefused] is a press on one that may not be edited. */
 export function LaneReadOut({ row, reason, onRefused }: { row: LaneRow; reason?: string; onRefused?: () => void }) {
   const { times } = row
-  const from = (source: TransitionSource | null | undefined) => (row.kind == null ? 'its own' : sourceWords(source, row))
+  const from = (source: TransitionSource | null | undefined) => (row.throughout ? 'the whole transition' : row.kind == null ? 'its own' : sourceWords(source, row))
   const value = (children: ReactNode) =>
     onRefused == null ? (
       children

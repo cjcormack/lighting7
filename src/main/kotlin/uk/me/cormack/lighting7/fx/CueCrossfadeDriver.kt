@@ -9,6 +9,12 @@ import uk.me.cormack.lighting7.dmx.EasingCurve
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * The instant a GO's fades start from, so that its effects and its rows go together: by the wall clock, which
+ * [FxEnvelope] reads, and by the crossfades' own, which only a test sets apart.
+ */
+class FadeStart(val wallMs: Long, val crossfadeMs: Long)
+
+/**
  * Drives a GO's crossfade between an outgoing and an incoming cue, one fade per stack.
  *
  * Each tick, the per-cue fade weight is ticked through [CueAssignmentLayer.updateFadeWeights]
@@ -29,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
  * from nothing — and the envelope is a factor of the effect's weight after the blend (P3), so an
  * `OVERRIDE` effect fades into what is underneath rather than towards 0. What this class keeps for the
  * effects is whose they are, the fade's cues and its [Fade.leavingFx]: [cancel] snaps off what is going
- * out and pins the incoming cue's at full.
+ * out and leaves the incoming cue's to the caller.
  *
  * A GO with a fade of its own during a fade does not cancel it but [interrupt]s it: what the stack shows is
  * kept as its [StageHold], which is then the new fade's outgoing side, while the effects of the cues it stood
@@ -126,6 +132,8 @@ internal class CueCrossfadeDriver(
 
     private val fades = ConcurrentHashMap<Int, Fade>()
 
+    fun startNow(): FadeStart = FadeStart(System.currentTimeMillis(), clock())
+
     /** Releases a GO took out of [fades] ([detachRelease]), each running on to its end. */
     private val detached: MutableSet<Fade> = ConcurrentHashMap.newKeySet()
 
@@ -138,7 +146,7 @@ internal class CueCrossfadeDriver(
      * The caller is expected to have called [cancel] already — activation has other teardown
      * to interleave — so this only installs the new fade. [incomingFrom] is the weight the incoming
      * cue's rows stand at, which it rises from. [leavingFx] are cues of which only effects are going out.
-     * With a [plan] the fade plays its lanes, [durationMs] being its length.
+     * With a [plan] the fade plays its lanes, [durationMs] being its length. [startedAtMs] is by this driver's clock.
      */
     fun start(
         stackId: Int,
@@ -150,9 +158,10 @@ internal class CueCrossfadeDriver(
         incomingFrom: Double = 0.0,
         leavingFx: Set<Int> = emptySet(),
         plan: TransitionPlan? = null,
+        startedAtMs: Long = clock(),
     ) {
         val fade = Fade(stackId)
-        fade.startedAtMs = clock()
+        fade.startedAtMs = startedAtMs
         fade.durationMs = durationMs
         fade.easingCurve = easingCurve
         // Recorded before the launch: the coroutine clears it on completion, and a fade short
@@ -188,7 +197,7 @@ internal class CueCrossfadeDriver(
      *
      * With [pacedBy], a stack whose GO fade is running over the same [durationMs] and [easingCurve], the
      * release joins that fade's clock and is ticked by its loop, going down from where it stands over what
-     * is left of it, as one whose GO fade plays a [TransitionPlan] always does; otherwise it runs on its own from now,
+     * is left of it, as one whose GO fade plays a [TransitionPlan] always does; otherwise it runs on its own from [startedAtMs],
      * on the [plan] of a GO that has lanes and no fade of its own to pace it.
      */
     fun startRelease(
@@ -199,9 +208,10 @@ internal class CueCrossfadeDriver(
         scope: CoroutineScope,
         pacedBy: Int? = null,
         plan: TransitionPlan? = null,
+        startedAtMs: Long = clock(),
     ) {
         val fade = Fade(stackId)
-        fade.startedAtMs = clock()
+        fade.startedAtMs = startedAtMs
         fade.releasing.putAll(fromWeights)
         fade.durationMs = durationMs
         fade.easingCurve = easingCurve
@@ -334,7 +344,9 @@ internal class CueCrossfadeDriver(
 
     /** Whether [stackId] has a GO fade running, which a GO would [interrupt]. */
     fun isCrossing(stackId: Int): Boolean = fades[stackId]?.let { fade ->
-        fade.outgoingCueId != null || fade.leavingFx.isNotEmpty() || (fade.incomingCueId != null && fade.incomingWeight < 1.0)
+        // The last lane can be an effect's, whose cue's rows are all the way in.
+        val comingIn = fade.incomingWeight < 1.0 || (fade.plan != null && progressOf(fade) < 1.0)
+        fade.outgoingCueId != null || fade.leavingFx.isNotEmpty() || (fade.incomingCueId != null && comingIn)
     } ?: false
 
     /**
@@ -399,8 +411,11 @@ internal class CueCrossfadeDriver(
      * fading effects removed — otherwise they'd linger past the cancellation, the rows frozen at
      * whatever weight the fade had reached and the effects running on to 0 under a stack that has
      * moved on — unless [isHeld] says a hold has it again, when its rows are pinned at full instead
-     * (its effects were taken back by that hold). Its incoming cue's rows and effects are pinned at
-     * full, so a cue another hold keeps live is not left part-faded by a stack that stopped or moved on.
+     * (its effects were taken back by that hold). Its incoming cue's rows are pinned at full, so a cue
+     * another hold keeps live is not left part-faded by a stack that stopped or moved on.
+     *
+     * Answers that incoming cue, whose effects stand where they are: the caller settles those that stay once
+     * it has let its hold go, so one still waiting to start is not seen on its way off.
      *
      * [returning] is the cue the cancelling GO is about to bring on: if that is the outgoing cue — a
      * GO BACK or GO TO mid-fade — its rows go as before but its effects are left for the acquire to
@@ -408,12 +423,12 @@ internal class CueCrossfadeDriver(
      *
      * Releases a GO detached ([detachRelease]) are cut short too, unless [keepReleases].
      */
-    fun cancel(stackId: Int, isHeld: (Int) -> Boolean, returning: Int? = null, keepReleases: Boolean = false) {
+    fun cancel(stackId: Int, isHeld: (Int) -> Boolean, returning: Int? = null, keepReleases: Boolean = false): Int? {
         val cut = synchronized(detached) {
             val releases = if (keepReleases) emptyList() else detachedOf(stackId).filter { detached.remove(it) }
             releases + listOfNotNull(fades.remove(stackId))
         }
-        for (fade in cut) cancelled(stop(fade), isHeld, returning)
+        return cut.map(::stop).onEach { cancelled(it, isHeld, returning) }.firstNotNullOfOrNull { it.incomingCueId }
     }
 
     private fun cancelled(fade: Cut, isHeld: (Int) -> Boolean, returning: Int?) {
@@ -426,10 +441,7 @@ internal class CueCrossfadeDriver(
             }
         }
         for (cueId in fade.leavingFx) if (cueId != returning && !isHeld(cueId)) fxEngine.retireLeaving { it.cueId == cueId }
-        fade.incomingCueId?.let { cueId ->
-            fxEngine.cueLayer.updateFadeWeights(mapOf(cueId to 1.0))
-            fxEngine.settleFx(fxEngine.cueFx(cueId))
-        }
+        fade.incomingCueId?.let { fxEngine.cueLayer.updateFadeWeights(mapOf(it to 1.0)) }
     }
 
     /**

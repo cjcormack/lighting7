@@ -1,5 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
+import kotlinx.coroutines.runBlocking
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.dmx.Fusion100SpotMkIIFixture
@@ -227,6 +229,29 @@ class FxAmountDirectionRunsTest {
         val phase = FxDirection.BACKWARD.apply(0.0, 0)
         assertTrue(phase < 1.0, "a list indexed by floor(phase × n) must not run off its end")
         assertEquals(0.75, FxDirection.BACKWARD.apply(0.25, 7), 1e-8)
+    }
+
+    @Test
+    fun `an N-shot still waiting to fade in keeps its runs until it starts, on a beat and on the wall clock`() {
+        for (source in TimingSource.entries) {
+            val rig = newRig()
+            val effect = bandEffect(Level(200u), SliderTarget("hex-a", "dimmer")) { it.copy(runs = 1) }
+            effect.timingSource = source
+            effect.carryEnvelope(FxEnvelope.ramp(0.0, 1.0, 100, EasingCurve.LINEAR, nowMs = 11_000))
+            rig.engine.addFx(effect)
+            fun pass(n: Long, nowMs: Long) = runBlocking {
+                if (source == TimingSource.BEAT) rig.engine.processBeatTickSuspend(SpeedMasterBank.Frame.uniform(tick(n)), nowMs)
+                else rig.engine.processWallClockTickSuspend(nowMs)
+            }
+            pass(0, 1_000)
+            pass(240, 10_999)
+            assertNotNull(rig.engine.getFx(effect.id), "$source: waiting, its one run not begun")
+            pass(241, 11_000)
+            pass(250, 11_500)
+            assertNotNull(rig.engine.getFx(effect.id), "$source: running")
+            pass(290, 12_100)
+            assertNull(rig.engine.getFx(effect.id), "$source: run out")
+        }
     }
 
     @Test

@@ -164,8 +164,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
 | 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
 | 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
-| 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | | |
-| 7 | FX in and FX out | planned | | | |
+| 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | [#658](https://github.com/cjcormack/lighting7/pull/658) | 8f7a7270 |
+| 7 | FX in and FX out | in review | `t3/cue-transitions-session-7-fx-in-and-fx` | | |
 | 8 | Shapes, copying and Claude's tools | planned | | | |
 | 9 | Scrub and Play on the rig | planned | | | |
 
@@ -357,7 +357,8 @@ those steps the lanes' times.
 
 - **Arriving (D10):** `CueHolds.bringOn` ramps each spawned instance by the `FX_IN` lane of its target, a
   later start being a later `startMs` on `FxEnvelope`. Before it starts the FX runs at 0, so its phase is
-  that of an FX started at the GO.
+  that of an FX started at the GO. One with a fixed number of runs is held until it starts, or it would spend
+  them unseen.
 - **Leaving:** `takeOff` and `fadeOutFx` by the incoming cue's `FX_OUT` lane of the leaving FX's target. An
   FX both cues share runs on and has no lane.
 - **An FX on a selection** takes the lane of its first target that has one.
@@ -369,6 +370,10 @@ those steps the lanes' times.
 - **Docs:** `docs/fx-engineering.md` (envelopes), `docs/cue-stacks-engineering.md`; the API reference's last
   *not played yet* note goes.
 - **Checks:** `fx.*`, `routes.*`; `npm run check:quick`.
+- **Corrected in the building:** a cue whose only lanes are for FX now has a plan, or the length and the run state would miss them. The
+  effects of a stack the playhead's GO lets go of take `FX_OUT` field by field and their own target's Down where it sets none, as session 3 has them go
+  with their lights. Effects that go by the lanes of one target share one row in the tab, so a lane is drawn, and edited, once. A crossfade
+  whose lights are in while an effect has yet to start counts as still crossing, or the next GO would first put that effect on in full.
 
 ### Session 8 — Shapes, copying and Claude's tools
 

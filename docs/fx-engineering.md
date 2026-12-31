@@ -1401,13 +1401,14 @@ effects plan's P2); the editor only writes the three fields.
   carrying the object, and every change is one compare-and-set (`FxInstance.updateEnvelope`). What
   moves it:
   - **a cue's GO** (D1): the hold registry ramps an arriving cue's new FX `0 → 1` and a leaving
-    cue's `→ 0` over the cue's fade and curve, and an FX the two cues share runs on untouched
+    cue's `→ 0` over the cue's fade and curve, or each by the *FX in* or *FX out* lane of its target
+    (`docs/cue-stacks-engineering.md` §"Transition lanes"), and an FX the two cues share runs on untouched
     (P4; never a paused instance or one with a run count, which the incoming cue starts afresh) — a Look or
     palette FX by its stored row, an ad-hoc FX by its run key, edited in place at the GO
     when the incoming row's settings differ (stack-timeline plan D7, D8) —
     `docs/cue-stacks-engineering.md` §"Holds" and §"Crossfade". A GO during that fade starts every one of these
     ramps again from the level it stands at, the outgoing cue's and the abandoned incoming cue's alike; a snap
-    GO, a re-fire or a stop at once removes the leaving ones and holds the rest at full;
+    GO, a re-fire or a stop at once removes the leaving ones and puts at full those that stay on;
   - **the programmer** (D13): a layer added or removed (a press with `fadeMs`, `programmer.removeLayer`,
     a cue Include's layers), `programmer.clearTarget`'s local FX and Clear's band, over the
     programmer fade — split by what is under each (`FxEngine.releaseFx`, Chris's call): an

@@ -8,11 +8,14 @@ import uk.me.cormack.lighting7.fx.TransitionPlan.Change
 import uk.me.cormack.lighting7.fx.TransitionPlan.Slot
 import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
+import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.SettingsAt
+import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.models.TransitionKind.BEAM
 import uk.me.cormack.lighting7.models.TransitionKind.COLOUR
 import uk.me.cormack.lighting7.models.TransitionKind.DOWN
 import uk.me.cormack.lighting7.models.TransitionKind.FX_IN
+import uk.me.cormack.lighting7.models.TransitionKind.FX_OUT
 import uk.me.cormack.lighting7.models.TransitionKind.POSITION
 import uk.me.cormack.lighting7.models.TransitionKind.UP
 import uk.me.cormack.lighting7.models.TransitionLaneDto
@@ -80,10 +83,9 @@ class TransitionPlanTest {
     // ─── Which lane (P1, D2) ─────────────────────────────────────────────────────────────────
 
     @Test
-    fun `no lane, a blank one or one for effects alone makes no plan`() {
+    fun `no lane, a blank one or one with an order alone makes no plan`() {
         assertNull(planOf(emptyList(), everything("a")))
         assertNull(planOf(listOf(TransitionLaneDto(UP)), everything("a")))
-        assertNull(planOf(listOf(TransitionLaneDto(FX_IN, timeMs = 500)), everything("a")))
         assertNull(planOf(listOf(TransitionLaneDto(UP, order = "REVERSE")), everything("a")), "an order with nothing between heads")
     }
 
@@ -209,8 +211,65 @@ class TransitionPlanTest {
     @Test
     fun `effects that come or go take the cue's own fade`() {
         val up = TransitionLaneDto(UP, timeMs = 1_000)
-        val change = Change(emptyList(), listOf(dimmer(2, "a", 200)), movesFx = true)
+        val change = Change(emptyList(), listOf(dimmer(2, "a", 200)), arrivingFx = listOf(FxTargetRef.fixture("a")))
         assertEquals(3_000, plan(up, change = change).lengthMs)
+    }
+
+    @Test
+    fun `an effects lane counts where an effect comes or goes by it`() {
+        val late = TransitionLaneDto(FX_IN, group("front"), startMs = 4_000)
+        val early = TransitionLaneDto(FX_OUT, timeMs = 500)
+        fun length(vararg lanes: TransitionLaneDto, arriving: String? = null, leaving: String? = null) = plan(
+            *lanes, fadeMs = 1_000,
+            change = Change(emptyList(), emptyList(), arrivingFx = listOfNotNull(arriving).map(FxTargetRef::group), leavingFx = listOfNotNull(leaving).map(FxTargetRef::group)),
+        ).lengthMs
+        assertEquals(5_000, length(late, early, arriving = "front", leaving = "front"))
+        assertEquals(1_000, length(late, early, arriving = "side", leaving = "front"), "on a group with no lane")
+        assertEquals(500, length(late, early, leaving = "front"))
+        assertEquals(1_000, length(late, early), "nothing moves")
+    }
+
+    // ─── An effect's lane (D10) ──────────────────────────────────────────────────────────────
+
+    private fun fxTimes(vararg lanes: TransitionLaneDto) = TransitionPlan.FxTimes(lanes.toList(), 3_000, EasingCurve.LINEAR, rig)
+
+    private fun selection(vararg items: TargetRef) = FxTargetRef.SelectionRef(FxTargetsRef.Selection(items.toList()))
+
+    @Test
+    fun `an effect goes by its own target's lane, field by field, then the kind's, then the cue`() {
+        val times = fxTimes(
+            TransitionLaneDto(FX_IN, startMs = 1_000, curve = EasingCurve.SINE_IN),
+            TransitionLaneDto(FX_IN, group("front"), timeMs = 500),
+            TransitionLaneDto(FX_IN, fixture("bar"), startMs = 0),
+        )
+        assertEquals(Slot(1_000, 500, EasingCurve.SINE_IN), times.arriving(FxTargetRef.group("front")))
+        assertEquals(Slot(1_000, 500, EasingCurve.SINE_IN), times.arriving(FxTargetRef.fixture("a")), "a member's")
+        assertEquals(Slot(0, 3_000, EasingCurve.SINE_IN), times.arriving(FxTargetRef.fixture("bar.cell-1")), "a cell's fixture's")
+        assertEquals(Slot(1_000, 3_000, EasingCurve.SINE_IN), times.arriving(FxTargetRef.group("side")))
+        assertEquals(Slot(0, 3_000, EasingCurve.LINEAR), times.leaving(FxTargetRef.group("front")), "no lane out")
+    }
+
+    @Test
+    fun `an effect on a selection goes by the first of its targets with a lane`() {
+        val times = fxTimes(
+            TransitionLaneDto(FX_OUT, timeMs = 100), TransitionLaneDto(FX_OUT, group("side"), timeMs = 200), TransitionLaneDto(FX_OUT, fixture("a"), timeMs = 300),
+        )
+        val (c, side, a) = Triple(TargetRef.Fixture("c"), TargetRef.Group("side"), TargetRef.Fixture("a"))
+        assertEquals(200, times.leaving(selection(c, side, a)).timeMs)
+        assertEquals(300, times.leaving(selection(a, side)).timeMs)
+        assertEquals(100, times.leaving(selection(c)).timeMs, "the kind's")
+    }
+
+    @Test
+    fun `a released stack's effect goes on Down where no lane out says`() {
+        val down = TransitionLaneDto(DOWN, startMs = 1_000, timeMs = 2_000)
+        assertEquals(Slot(1_000, 2_000, EasingCurve.LINEAR), fxTimes(down).released(FxTargetRef.fixture("a")))
+        assertEquals(Slot(1_000, 700, EasingCurve.LINEAR), fxTimes(down, TransitionLaneDto(FX_OUT, timeMs = 700)).released(FxTargetRef.fixture("a")))
+        assertEquals(3_000, fxTimes(down).leaving(FxTargetRef.fixture("a")).timeMs)
+        val front = fxTimes(down, TransitionLaneDto(DOWN, group("front"), timeMs = 6_000))
+        assertEquals(Slot(1_000, 6_000, EasingCurve.LINEAR), front.released(FxTargetRef.group("front")), "its own target's Down")
+        assertEquals(6_000, front.released(FxTargetRef.fixture("a")).timeMs, "a member's, as its lights go")
+        assertEquals(2_000, front.released(FxTargetRef.group("side")).timeMs)
     }
 
     @Test
@@ -267,7 +326,6 @@ class TransitionPlanTest {
         assertEquals(6_000, plan.releasedSlotOf("a", AttributeFamily.INTENSITY).timeMs)
         assertEquals(2_000, plan.releasedSlotOf("b", AttributeFamily.INTENSITY).timeMs)
         assertEquals(2_000, plan.releasedSlotOf("a", AttributeFamily.COLOUR).timeMs)
-        assertEquals(2_000, plan.down.timeMs)
         assertEquals(6_000, plan.lengthMs)
     }
 

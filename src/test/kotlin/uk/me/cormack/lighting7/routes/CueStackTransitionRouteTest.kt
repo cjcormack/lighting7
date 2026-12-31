@@ -31,9 +31,11 @@ import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoStageElement
+import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.LookFxDto
 import uk.me.cormack.lighting7.models.MoveInDarkSettings
 import uk.me.cormack.lighting7.models.SettingsAt
+import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.models.TransitionKind
 import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.models.TransitionSpanDto
@@ -127,6 +129,8 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
             .also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.body()
 
     private fun CueTransitionDto.kind(kind: TransitionKind) = kinds.single { it.kind == kind }
+
+    private fun CueTransitionDto.fx(kind: TransitionKind) = kind(kind).rows.flatMap { it.fx }
 
     @Test
     fun `each lane's times, where each field came from, and what its rows do`() = testApplication {
@@ -317,7 +321,7 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `scenery moves on its own clock, and effects on the cue's fade`() = testApplication {
+    fun `scenery moves on its own clock, and an effect on its lane`() = testApplication {
         mountTestApp(state)
         seedRig()
         val (stack, entries) = seedStack(SeedCue("Q1"), SeedCue("Q2", lanes = listOf(TransitionLaneDto(TransitionKind.FX_IN, timeMs = 100))))
@@ -338,9 +342,50 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
         assertEquals("Box" to 3_000L, move.name to move.timeMs)
         assertEquals(JsonPrimitive(true) to JsonPrimitive(false), move.from["visible"] to move.to["visible"])
         val fx = read.kind(TransitionKind.FX_IN)
-        assertEquals("wash", fx.fx.single().on)
-        assertEquals(5_000, fx.times.timeMs)
-        assertTrue(read.kind(TransitionKind.FX_OUT).fx.isEmpty())
+        assertEquals("wash", fx.rows.single().fx.single().on)
+        assertEquals(100, fx.times.timeMs)
+        assertEquals(100, read.lengthMs)
+        assertTrue(read.kind(TransitionKind.FX_OUT).rows.isEmpty())
+    }
+
+    @Test
+    fun `effects are read by the target whose lane each goes by, and one in both cues runs on`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val spot = fixture("spot")
+        val both = SeedFx(CueTargetDto("selection", FxTargetsRef.Selection(listOf(TargetRef.Fixture("spot"), TargetRef.Group("wash"))).key))
+        val run = UUID.randomUUID()
+        val lanes = listOf(
+            TransitionLaneDto(TransitionKind.FX_IN, startMs = 1_000),
+            TransitionLaneDto(TransitionKind.FX_IN, wash, startMs = 3_000, timeMs = 4_000),
+            TransitionLaneDto(TransitionKind.FX_IN, CueTargetDto("group", "ghosts"), timeMs = 100),
+            TransitionLaneDto(TransitionKind.FX_OUT, spot, timeMs = 2_000),
+        )
+        val (stack, entries) = seedStack(
+            SeedCue("Q1", fx = listOf(SeedFx(spot), SeedFx(fixture("hex-3"), run))),
+            SeedCue("Q2", lanes = lanes, fx = listOf(SeedFx(wash), both, SeedFx(fixture("hex-3"), run), SeedFx(spot))),
+        )
+
+        val read = client.transition(stack, entries[1])
+
+        val arriving = read.kind(TransitionKind.FX_IN)
+        assertEquals(1_000L to 5_000L, arriving.times.startMs to arriving.times.timeMs)
+        assertEquals(listOf(wash, spot, CueTargetDto("group", "ghosts")), arriving.rows.map { it.target })
+        val (onWash, onSpot, ghosts) = arriving.rows
+        assertEquals(3_000L to 4_000L, onWash.times.startMs to onWash.times.timeMs)
+        assertTrue(onWash.own)
+        assertEquals(wash, onWash.times.timeFrom?.target)
+        assertEquals(2, onWash.fx.size, "the selection goes by its group's lane")
+        assertEquals(1_000L to false, onSpot.times.startMs to onSpot.own)
+        assertTrue(ghosts.missing && ghosts.own && ghosts.fx.isEmpty())
+        val leaving = read.kind(TransitionKind.FX_OUT).rows.single()
+        assertEquals(spot to 2_000L, leaving.target to leaving.times.timeMs)
+        assertEquals("hex-3", read.runsOn.single().on)
+        assertEquals(7_000, read.lengthMs)
+
+        val spans = client.get("/api/rest/projects/$projectId/cue-stacks/$stack").body<CueStackDetails>().cues[1].transitionSpans
+        assertEquals(listOf(TransitionSpanDto(TransitionKind.FX_IN, 1_000, 7_000), TransitionSpanDto(TransitionKind.FX_OUT, 0, 2_000)), spans)
     }
 
     @Test
@@ -391,7 +436,7 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
         for (case in cases) {
             val (stack, entries) = seedStack(case.from, case.to)
             val read = client.transition(stack, entries[1])
-            assertEquals(case.arrive to case.leave, read.kind(TransitionKind.FX_IN).fx.size to read.kind(TransitionKind.FX_OUT).fx.size, case.name)
+            assertEquals(case.arrive to case.leave, read.fx(TransitionKind.FX_IN).size to read.fx(TransitionKind.FX_OUT).size, case.name)
             val length = if (case.arrive + case.leave > 0) 5_000L else 2_000L
             assertEquals(length, read.lengthMs, case.name)
             val row = client.get("/api/rest/projects/$projectId/cue-stacks/$stack").body<CueStackDetails>().cues[1]
@@ -424,7 +469,7 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
         }
         val client = jsonClient()
         val read = client.transition(stack, again)
-        assertTrue(read.kinds.all { it.fx.isEmpty() && it.rows.isEmpty() })
+        assertTrue(read.kinds.all { it.rows.isEmpty() })
         assertEquals(5_000, read.lengthMs)
         assertTrue(client.get("/api/rest/projects/$projectId/cue-stacks/$stack").body<CueStackDetails>().cues[1].transitionSpans.isEmpty())
     }

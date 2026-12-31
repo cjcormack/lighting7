@@ -41,16 +41,17 @@ internal fun stackTransitions(
         val fadeMs = cue.fadeDurationMs ?: 0L
         val fx = cooked.fxChange(from, entry.cueId)
         val reading = TransitionPlan.read(cue.transition, fadeMs, cue.fadeCurve, cooked.change(from, entry.cueId, fx), rig, cue.transitionSeed)
-        val spans = reading.changed.filter { it.moves }.groupBy({ it.kind }, { it.times.slot }).map { (kind, slots) ->
-            TransitionSpanDto(kind, slots.minOf { it.startMs }, slots.maxOf { it.endMs })
-        } + listOfNotNull(
-            TransitionSpanDto(TransitionKind.FX_IN, 0, fadeMs).takeIf { fx.arriving.isNotEmpty() },
-            TransitionSpanDto(TransitionKind.FX_OUT, 0, fadeMs).takeIf { fx.leaving.isNotEmpty() },
+        val spans = reading.changed.filter { it.moves }.groupBy({ it.kind }, { it.times.slot }).mapNotNull { (kind, slots) -> spanOf(kind, slots) } + listOfNotNull(
+            spanOf(TransitionKind.FX_IN, fx.arriving.map { reading.fx.arriving(it.target.targetRef) }),
+            spanOf(TransitionKind.FX_OUT, fx.leaving.map { reading.fx.leaving(it.target.targetRef) }),
         )
         transitions[entry.entryId] = StackTransition(reading.lengthMs, spans.sortedBy { it.kind })
     }
     return transitions
 }
+
+private fun spanOf(kind: TransitionKind, slots: List<TransitionPlan.Slot>): TransitionSpanDto? =
+    if (slots.isEmpty()) null else TransitionSpanDto(kind, slots.minOf { it.startMs }, slots.maxOf { it.endMs })
 
 /**
  * How long going from [from], or from nothing, to [to] takes, as both cues are stored: when its last lane that
@@ -130,7 +131,8 @@ internal class CookedCues(private val state: State, cueIds: Set<Int>, private va
     fun change(from: Int?, to: Int, fx: FxChange): TransitionPlan.Change = TransitionPlan.Change(
         outgoing = from?.let(::cook)?.values?.rows.orEmpty(),
         incoming = cook(to)?.values?.rows.orEmpty(),
-        movesFx = fx.arriving.isNotEmpty() || fx.leaving.isNotEmpty(),
+        arrivingFx = fx.arriving.map { it.target.targetRef },
+        leavingFx = fx.leaving.map { it.target.targetRef },
         landed = landed(from, to).flatMapTo(HashSet()) { (head, attributes) -> attributes.map { head to it } },
     )
 }

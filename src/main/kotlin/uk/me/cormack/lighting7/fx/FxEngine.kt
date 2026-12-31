@@ -390,7 +390,7 @@ class FxEngine(
             val cueId = effect.cueId ?: return@mapNotNull null
             if (isLayerStomped(effect, targetKey, attribute)) return@mapNotNull null
             val envelope = effect.envelope
-            LevelFx.Light(cueId, effect.priority, before = envelope.leaving || envelope.from > 0.0 || envelope.finished(nowMs), after = !envelope.leaving)
+            LevelFx.Light(cueId, effect.priority, before = envelope.wasOn(nowMs), after = !envelope.leaving)
         }
     }
 
@@ -774,26 +774,42 @@ class FxEngine(
         effect.updateEnvelope { FxEnvelope.ramp(it.at(nowMs), 1.0, durationMs, curve, nowMs) }
     }
 
+    /** [fadeInFx] with each effect on its own of [times] after a GO at [goMs], standing as it is until that starts. */
+    internal fun fadeInFx(effects: Collection<FxInstance>, goMs: Long, times: (FxInstance) -> TransitionPlan.Slot): Int = effects.count { effect ->
+        val slot = times(effect)
+        effect.updateEnvelope { FxEnvelope.ramp(it.at(goMs), 1.0, slot, goMs) }
+    }
+
     /**
      * Let [effects] go over [durationMs] on [curve] (effects plan D1, D13): each shrinks from where it
      * stands to 0, leaving ([FxInstance.leaving]), and is removed once there by
-     * [retireFinishedLeaving]. A 0 ms fade removes them now, which is the snap; with a [delayMs] they
-     * stay as they stand until it is up. Returns how many were let go.
+     * [retireFinishedLeaving]. A 0 ms fade removes them now, which is the snap. Returns how many were let go.
      */
     fun fadeOutFx(
         effects: Collection<FxInstance>,
         durationMs: Long,
         curve: EasingCurve = EasingCurve.LINEAR,
         nowMs: Long = System.currentTimeMillis(),
-        delayMs: Long = 0,
     ): Int {
+        if (durationMs > 0) return fadeOutFx(effects, nowMs) { TransitionPlan.Slot(0, durationMs, curve) }
+        touchLocal(effects)
+        return removeInstances(effects)
+    }
+
+    /**
+     * [fadeOutFx] with each effect on its own of [times] after a GO at [goMs], standing as it is until that starts.
+     * One that ends with the GO is removed now. Returns how many are left to fade.
+     */
+    internal fun fadeOutFx(effects: Collection<FxInstance>, goMs: Long, times: (FxInstance) -> TransitionPlan.Slot): Int {
         if (effects.isEmpty()) return 0
         touchLocal(effects)
-        if (durationMs <= 0 && delayMs <= 0) return removeInstances(effects)
-        val leaving = effects.count { effect ->
-            effect.updateEnvelope { FxEnvelope.ramp(it.at(nowMs), 0.0, durationMs.coerceAtLeast(1), curve, nowMs + delayMs, leaving = true) }
+        val slots = effects.associateWith(times)
+        removeInstances(effects.filter { slots.getValue(it).endMs <= 0 })
+        val leaving = slots.count { (effect, slot) ->
+            slot.endMs > 0 && effect.updateEnvelope { FxEnvelope.ramp(it.at(goMs), 0.0, slot, goMs, leaving = true) }
         }
-        if (leaving > 0) leavingPending = true
+        if (leaving == 0) return 0
+        leavingPending = true
         // The leaving instances drop out of the band's lists (`programmerLayerFx`, the Local
         // rule); clients read `FxDto.leaving` off this broadcast.
         emitStateUpdate()
@@ -837,6 +853,10 @@ class FxEngine(
     /** Hold [effects] where they stand now, ending any fade — a cancelled GO's arrival is pinned at full. */
     fun settleFx(effects: Collection<FxInstance>, level: Double = 1.0): Int =
         effects.count { effect -> effect.updateEnvelope { FxEnvelope.constant(level) } }
+
+    /** Mark [effects] as brought on from nothing by a GO that ends at [untilMs] ([FxEnvelope.wasOn]). */
+    internal fun markArriving(effects: Collection<FxInstance>, untilMs: Long) =
+        effects.forEach { effect -> effect.updateEnvelope { if (it.leaving) it else it.arriving(untilMs) } }
 
     /**
      * Rewrite live [effects]' ownership — cue, stack, priority, layer — with [retag], as one mutation:
@@ -2921,6 +2941,8 @@ class FxEngine(
                 reportHeld(effect, emptyList())
                 continue
             }
+            // An N-shot anchors on its first pass, so its runs count from when it starts to show.
+            if (dyn.runs != null && effect.envelope.waiting(nowMs)) continue
 
             val onBeat = effect.timingSource == TimingSource.BEAT
             val ownClock = if (onBeat) beat else ticker

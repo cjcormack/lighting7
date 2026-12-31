@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TransitionChange } from '@/api/transitionApi'
 import { barOf, endsOf, fadeWords, percentOf, pictureOf, progressAt, rampPoints, scaleOf, spanOf, stepsDrawn, storedTimes, ticksOf, valueAt, valueOver } from './transition'
 import { laneRowsOf, sourceWords } from './rows'
-import { times, transitionRead } from '@/test/transition'
+import { times, transitionRead, transitionReadWithFx } from '@/test/transition'
 
 describe('along the track', () => {
   it('scales to a little past the last end, on whole ticks', () => {
@@ -140,6 +140,25 @@ describe('the rows', () => {
     expect(subs['Front']).toBe('20% → 80% · 3 of 4')
     expect(subs['Position']).toBe('Nothing changes')
     expect(subs['Spot 1']).toBe('Position in the dark for Q3')
+  })
+
+  it('names the effects that come and go under their kind, by the lane they share, and those that run on', () => {
+    const effects = laneRowsOf(transitionReadWithFx(), new Map()).filter((r) => r.kind?.startsWith('FX') || r.throughout)
+    expect(effects.map((r) => [`${'  '.repeat(r.depth)}${r.label}`, r.sub, r.own])).toEqual([
+      ['FX in', '', false],
+      ['  Wave, Strobe', 'Wash · Spot, Wash', true],
+      ['  Wave', 'Spot', false],
+      ['FX out', '', false],
+      ['  Chase', 'Spot', false],
+      ['Pulse', 'Hex 1 · runs through', true],
+    ])
+    expect(effects.at(-1)).toMatchObject({ kind: null, times: { startMs: 0, timeMs: 8_000 } })
+  })
+
+  it('says a target with an effects lane has no effect of either cue', () => {
+    const read = transitionRead()
+    const kinds = read.kinds.map((k) => (k.kind === 'FX_IN' ? { ...k, rows: [{ target: { type: 'group', key: 'wash' } as const, name: 'wash', own: true, times: times(0, 100) }] } : k))
+    expect(laneRowsOf({ ...read, kinds }, new Map()).find((r) => r.id === 'FX_IN|group|wash')).toMatchObject({ label: 'wash', sub: 'Nothing changes' })
   })
 
   it('nests a fixture’s cells under it, inside its group', () => {

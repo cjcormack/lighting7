@@ -29,13 +29,14 @@ import uk.me.cormack.lighting7.show.Fixtures
  * heads, less those a closer one rolls. Only heads the GO moves count, so one that stays as it is, or that Move in
  * dark has in place, leaves no gap. The heads of a kind's lane are fixtures in patch order,
  * of a group's its members in theirs, and of a fixture's its elements.
+ *
+ * The effects the GO brings on and takes off keep their own time, on their envelopes ([FxTimes]); here they only count
+ * towards the length.
  */
 internal class TransitionPlan private constructor(
     private val slots: List<Slot>,
     private val byTarget: Map<String, Array<Lanes?>>,
     private val byFamily: Array<Lanes>,
-    /** When a stack the GO releases lets its effects go. */
-    val down: Slot,
     /** How long the GO's fade runs: until the last lane that moves something ends. */
     val lengthMs: Long,
 ) {
@@ -154,9 +155,10 @@ internal class TransitionPlan private constructor(
         val released: List<Assignment> = emptyList(),
         /** False for an [incoming] cue that is already up, which moves nothing itself. */
         val arrives: Boolean = true,
-        /** Whether effects of the GO's own cues come or go, which take the cue's own fade. */
-        val movesFx: Boolean = false,
-        val releasesFx: Boolean = false,
+        /** What each effect the GO brings on runs on, and each it takes off, and each a stack it lets go of has. */
+        val arrivingFx: List<FxTargetRef> = emptyList(),
+        val leavingFx: List<FxTargetRef> = emptyList(),
+        val releasedFx: List<FxTargetRef> = emptyList(),
         /** The (target, attribute)s Move in dark has in place or lands as the GO comes, which the fade does not move. */
         val landed: Set<Pair<String, String>> = emptySet(),
     )
@@ -173,6 +175,9 @@ internal class TransitionPlan private constructor(
         val perHead = closest.firstOrNull { it.perHeadMs != null }
         val order = closest.firstOrNull { it.order != null }
         val path = closest.firstOrNull { it.colourPath != null }
+
+        /** Whether a lane for a group or a fixture has any say. */
+        val hasTarget: Boolean get() = closest.any { it.target != null }
 
         /** The lane whose heads this one takes its place among. */
         val roll = closest.firstOrNull { it.perHeadMs != null || it.order != null }
@@ -193,6 +198,25 @@ internal class TransitionPlan private constructor(
         val slot: Slot = if (step == 0) lane else lane.copy(startMs = lane.startMs + step * perHeadMs)
 
         fun at(step: Int): Times = if (step == this.step) this else Times(closest, cue, step)
+
+        /** These, with [wider]'s where no lane sets a field. */
+        fun over(wider: Slot): Times = Times(closest, wider, step)
+    }
+
+    /** An effect's [times], and the target whose lanes they go by: the first of a selection to have one, else its first. */
+    class EffectTimes(val target: CueTargetDto, val times: Times)
+
+    /** When the effects a GO moves come and go, by what each runs on. */
+    class FxTimes(private val resolver: Resolver) {
+        constructor(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, rig: Rig) : this(Resolver(lanes, fadeMs, curve, rig))
+
+        fun arriving(on: FxTargetRef): Slot = resolver.effect(on, TransitionKind.FX_IN).times.slot
+
+        fun leaving(on: FxTargetRef): Slot = resolver.effect(on, TransitionKind.FX_OUT).times.slot
+
+        /** An effect of a stack the GO lets go of, which goes with its lights, on its target's Down, where no FX out lane says. */
+        fun released(on: FxTargetRef): Slot =
+            resolver.effect(on, TransitionKind.FX_OUT).times.over(resolver.effect(on, TransitionKind.DOWN).times.lane).slot
     }
 
     /** One attribute a GO changes on [target], by the lane of [kind]. [moves] is false where it lands at once or stands until the end. */
@@ -210,22 +234,23 @@ internal class TransitionPlan private constructor(
     class Reading(val lengthMs: Long, val changed: List<Changed>, private val resolver: Resolver) {
         /** The times a lane of [kind] has for [target], or with none for everything no closer lane names. */
         fun times(kind: TransitionKind, target: CueTargetDto? = null): Times = resolver.lane(target, kind)
+
+        fun effect(on: FxTargetRef, kind: TransitionKind): EffectTimes = resolver.effect(on, kind)
+
+        val fx = FxTimes(resolver)
     }
 
     companion object {
         const val DEFAULT_ORDER = "NORMAL"
 
-        private val FX_KINDS = setOf(TransitionKind.FX_IN, TransitionKind.FX_OUT)
-
-        /** Whether [lanes] time anything a cue sets; lanes for effects alone do not. */
+        /** Whether [lanes] time anything. */
         fun plays(lanes: List<TransitionLaneDto>): Boolean = lanes.any {
-            it.kind !in FX_KINDS &&
-                (it.startMs != null || it.timeMs != null || it.curve != null || it.settingsAt != null || it.perHeadMs != null || it.colourPath != null)
+            it.startMs != null || it.timeMs != null || it.curve != null || it.settingsAt != null || it.perHeadMs != null || it.colourPath != null
         }
 
         /** Whether [lanes] give a cue that snaps something to fade. */
         fun takesTime(lanes: List<TransitionLaneDto>): Boolean =
-            lanes.any { it.kind !in FX_KINDS && ((it.startMs ?: 0L) > 0L || (it.timeMs ?: 0L) > 0L || (it.perHeadMs ?: 0L) > 0L) }
+            lanes.any { (it.startMs ?: 0L) > 0L || (it.timeMs ?: 0L) > 0L || (it.perHeadMs ?: 0L) > 0L }
 
         /**
          * The plan of [lanes] over a cue's own [fadeMs] and [curve] for [change], null where no lane [plays]. [seed] is
@@ -267,6 +292,16 @@ internal class TransitionPlan private constructor(
         fun lane(target: CueTargetDto?, kind: TransitionKind): Times =
             if (target?.type != "group") times(target?.key, kind)
             else Times(byKind[kind].orEmpty().let { lanes -> lanes.filter { it.target == target } + lanes.filter { it.target == null } }, cue)
+
+        /** [kind]'s times for an effect that runs on [on]. */
+        fun effect(on: FxTargetRef, kind: TransitionKind): EffectTimes {
+            val targets = when (on) {
+                is FxTargetRef.SelectionRef -> on.items.map { CueTargetDto(it.discriminator, it.key) }
+                else -> listOf(CueTargetDto(on.discriminator, on.targetKey))
+            }
+            val target = targets.firstOrNull { lane(it, kind).hasTarget } ?: targets.first()
+            return EffectTimes(target, lane(target, kind))
+        }
     }
 
     private class Compiler(
@@ -288,8 +323,7 @@ internal class TransitionPlan private constructor(
                 if (here[family.ordinal] == null) here[family.ordinal] = lanesOf(row.targetKey, family)
             }
             val families = AttributeFamily.entries.map { family -> indexOf(resolver.times(null, kindOf(family)).slot).let { Lanes(it, it) } }.toTypedArray()
-            val down = resolver.times(null, TransitionKind.DOWN).slot
-            return TransitionPlan(slots.keys.toList(), byTarget, families, down, lengthOf(byTarget, down))
+            return TransitionPlan(slots.keys.toList(), byTarget, families, lengthOf(byTarget))
         }
 
         private fun indexOf(slot: Slot): Int = slots.getOrPut(slot) { slots.size }
@@ -429,14 +463,16 @@ internal class TransitionPlan private constructor(
         }
 
         /** When the last slot that moves something ends. */
-        private fun lengthOf(byTarget: Map<String, Array<Lanes?>>, down: Slot): Long {
+        private fun lengthOf(byTarget: Map<String, Array<Lanes?>>): Long {
             val all = slots.keys.toList()
             val ends = ArrayList<Long>()
             fun lanes(row: Assignment) = byTarget.getValue(row.targetKey)[MoveInDarkPlanner.familyOf(row).ordinal]!!
             forEachKey { _, _, a, b, moves -> if (moves) ends += all[lanes((a ?: b)!!).own].endMs }
             for (row in change.released) if (releasedMoves(row)) ends += all[lanes(row).released].endMs
-            if (change.movesFx) ends += fadeMs
-            if (change.releasesFx) ends += down.endMs
+            val fx = FxTimes(resolver)
+            change.arrivingFx.mapTo(ends) { fx.arriving(it).endMs }
+            change.leavingFx.mapTo(ends) { fx.leaving(it).endMs }
+            change.releasedFx.mapTo(ends) { fx.released(it).endMs }
             return ends.maxOrNull() ?: fadeMs
         }
 

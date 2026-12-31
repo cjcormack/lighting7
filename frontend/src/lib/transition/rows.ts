@@ -1,5 +1,5 @@
 import type { CueTarget, TransitionKind } from '@/api/cuesApi'
-import type { CueTransition, TransitionChange, TransitionRow, TransitionSource, TransitionTimes } from '@/api/transitionApi'
+import type { CueTransition, TransitionChange, TransitionFx, TransitionRow, TransitionSource, TransitionTimes } from '@/api/transitionApi'
 import { shortSceneryWords } from '@/lib/scenery'
 import type { SceneryState } from '@/api/sceneryApi'
 import type { StageElementDto } from '@/api/stageElementApi'
@@ -20,11 +20,13 @@ export interface LaneRow {
   steps?: readonly number[]
   /** Set by a lane of exactly this, so its bar is solid. */
   own: boolean
-  /** Null for scenery and Move in dark, whose times no lane sets. */
+  /** Null for scenery, Move in dark and an effect that runs on, whose times no lane sets. */
   kind: TransitionKind | null
   target: CueTarget | null
   colour: string
   changes: readonly TransitionChange[]
+  /** An effect both cues have, which goes on for as long as the transition does. */
+  throughout?: boolean
 }
 
 const moved = (change: TransitionChange): string => {
@@ -37,9 +39,13 @@ const moved = (change: TransitionChange): string => {
 /** Every change of [changes] in full, for a hover. */
 export const changesInFull = (changes: readonly TransitionChange[]): string => changes.map((c) => `${c.name}: ${moved(c)}`).join('\n')
 
+const listOf = (words: readonly string[], between: string): string => [...new Set(words)].join(between)
+const runOn = (fx: readonly TransitionFx[]): string => listOf(fx.map(({ on }) => on), ' · ')
+
 function subOf(row: TransitionRow): string {
   const [first, ...more] = row.changes ?? []
   if (row.missing) return 'Not in this rig'
+  if (row.fx?.length) return runOn(row.fx)
   if (first == null) return 'Nothing changes'
   const partly = row.heads != null && row.of != null && row.heads < row.of ? ` · ${row.heads} of ${row.of}` : ''
   return `${moved(first)}${more.length > 0 ? ` +${more.length}` : ''}${partly}`
@@ -54,26 +60,25 @@ function sceneryMove(element: StageElementDto | undefined, from: SceneryState, t
 
 const cueClock = (startMs: number, timeMs: number): TransitionTimes => ({ startMs, timeMs, curve: 'SINE_IN_OUT', settingsAt: 'HALF', perHeadMs: 0, order: 'NORMAL', colourPath: 'STRAIGHT' })
 
-/** Whether a lane sets any of a kind's [times]; an FX lane's are stored but not played, so they are the cue's. */
-const isSetHere = (times: TransitionTimes): boolean => [times.startFrom, times.timeFrom, times.curveFrom, times.settingsFrom, times.perHeadFrom, times.orderFrom, times.pathFrom].some((source) => source != null)
-
 /** The lanes [read] draws, top to bottom: what the two cues change, and any kind with a lane of its own. */
 export function laneRowsOf(read: CueTransition, elements: ReadonlyMap<string, StageElementDto>): LaneRow[] {
   const rows: LaneRow[] = []
-  for (const { kind, own: stored, times, steps, rows: targets = [], fx = [] } of read.kinds) {
-    if (!stored && targets.length === 0 && fx.length === 0) continue
-    const own = stored && isSetHere(times)
+  for (const { kind, own, times, steps, rows: targets = [] } of read.kinds) {
+    if (!own && targets.length === 0) continue
     const base = { kind, colour: KIND_COLOUR[kind] }
-    rows.push({ ...base, id: kind, label: KIND_LABEL[kind], sub: targets.length + fx.length === 0 ? 'Nothing changes' : '', depth: 0, times, steps, own, target: null, changes: [] })
+    rows.push({ ...base, id: kind, label: KIND_LABEL[kind], sub: targets.length === 0 ? 'Nothing changes' : '', depth: 0, times, steps, own, target: null, changes: [] })
     const add = (row: TransitionRow, depth: 1 | 2 | 3) => {
       const id = `${kind}|${row.target.type}|${row.target.key}`
-      rows.push({ ...base, id, label: row.name, sub: subOf(row), depth, times: row.times, steps: row.steps, own: row.own === true, target: row.target, changes: row.changes ?? [] })
+      const label = row.fx?.length ? listOf(row.fx.map(({ name }) => name), ', ') : row.name
+      rows.push({ ...base, id, label, sub: subOf(row), depth, times: row.times, steps: row.steps, own: row.own === true, target: row.target, changes: row.changes ?? [] })
       for (const head of row.rows ?? []) add(head, depth === 1 ? 2 : 3)
     }
     for (const row of targets) add(row, 1)
-    fx.forEach(({ name, on }, i) => rows.push({ ...base, id: `${kind}|${i}`, label: name, sub: on, depth: 1, times, own: false, target: null, changes: [] }))
   }
   const apart = { kind: null, own: true, target: null, changes: [], colour: SCENERY_COLOUR }
+  read.runsOn?.forEach(({ name, on }, i) =>
+    rows.push({ ...apart, id: `runs|${i}`, label: name, sub: `${on} · runs through`, depth: 0, colour: KIND_COLOUR.FX_IN, times: cueClock(0, read.lengthMs ?? read.fadeMs), throughout: true }),
+  )
   for (const { elementUuid, name, from, to, timeMs } of read.scenery) {
     const element = elements.get(elementUuid)
     rows.push({ ...apart, id: `scenery|${elementUuid}`, label: name, sub: sceneryMove(element, from, to), depth: 0, times: cueClock(0, timeMs) })

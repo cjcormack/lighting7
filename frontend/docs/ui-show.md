@@ -956,19 +956,20 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   across and lanes down: a row per kind that changes or has a lane, its groups and fixtures under it, then scenery and Move in dark,
   which keep times of their own. What moves is the desk's (`useCueTransitionQuery`, `GET …/transition`), never composed here;
   `lib/transition/` turns times to places (`transition.ts`) and the read to rows (`rows.ts`), and curves are `easing.ts`'s.
-  A bar is solid where a lane of exactly that sets it, dashed where it takes a wider lane's or the cue's, as a stored FX lane does until FX lanes play; a press on a lane says
+  A bar is solid where a lane of exactly that sets it, dashed where it takes a wider lane's or the cue's; a press on a lane says
   its times and where each comes from. *From* is the cue above, or another of the stack, held in this
   editor and never stored. The playhead (a `slider`: press, drag, ← →, ⇧ for a second) reads every lane at its time and leaves
   Space to the GO. It follows the desk's GO (`serverFade`) while that GO is to this entry and takes as long as the transition
   drawn: the frames do not say which cue it went from. It stops at the end, or where another GO or a stop cut it short.
   Colours are the `--transition-*` tokens, light and dark. A cue open from no stack lists its stored lanes, with no *from*.
+  - **FX** are named under *FX in* and *FX out*, those that go by one target's lanes in one row. One both cues have is a row of its own, *runs through*, its bar as long as the transition: it has no lane, and nothing snaps to it.
   - **Editing.** A drag of a bar moves its start, of its left edge its start with the end kept, of its right edge its time; fields under the lanes
     type the same, and pick a curve, when settings change, how much later each head starts with its Order, and a colour's path, each drawn between
     the lane's own two colours (`lib/transition/colourPath.ts`, the desk's `fx/ColourPaths.kt`). An edit of a lane that inherits gives it one of its own; an emptied field or
     *Use the cue’s* (Delete) gives it back. ⇧ or ⌘ and a press selects several, which move by as much each, though a lane that
     already follows another selected one, and would go where that goes, is left to follow it. ← → move by 0.1 s, ⇧ by 1 s, ⌥ the end. Bars snap to 0.1 s, to a still bar's
-    ends, the follow and the fade within 6 px, and to nothing under ⌥. *Stretch all to* scales every lane and the cue's fade. FX lanes, scenery
-    and Move in dark are read only.
+    ends, the follow and the fade within 6 px, and to nothing under ⌥. *Stretch all to* scales every lane and the cue's fade. An FX lane has a start, a time and a curve
+    only. Scenery and Move in dark are read only.
   - **Heads that start one after another** are a line each within one bar, which runs from the first head's start to the last one's end (`spanOf`); a
     drag still writes the first head's start and each one's time. The value reads their range, or *Mixed*, while they differ. Each head's
     place is the desk's (`steps`): a new Order, or a new colour path, is drawn once it answers. Over 24 heads the lines are an even sample of

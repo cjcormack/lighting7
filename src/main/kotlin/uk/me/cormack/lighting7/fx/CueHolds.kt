@@ -87,7 +87,7 @@ class CueHolds internal constructor(
     /**
      * How an acquire's contribution arrives: at full now, or from nothing over the GO's fade — its
      * rows at weight 0 for the caller's crossfade to raise, its effects' envelopes on a ramp of
-     * their own ([FxEnvelope]) over the same time and curve.
+     * their own ([FxEnvelope]) over the same time and curve, or on the GO's FX in lanes.
      */
     enum class Arrival { SNAP, FADE_IN }
 
@@ -114,13 +114,28 @@ class CueHolds internal constructor(
         val adopted: List<Adoption> = emptyList(),
         /** The weight a crossfade's arrival put the rows in at, for the crossfade to raise from. */
         val incomingFrom: Double = 0.0,
+        /** When its effects started to come in, which the GO's crossfade starts from too. */
+        val start: FadeStart,
+        /** What each effect it brings on or back runs on, one that lands at once included. */
+        val arrivingFx: List<FxTargetRef> = emptyList(),
+        /** Those of them that come from nothing. */
+        val fromNothing: List<FxInstance> = emptyList(),
+        /** What each effect seen until now that the cue no longer has runs on. */
+        val leavingFx: List<FxTargetRef> = emptyList(),
     )
 
     /**
      * [last] when this release took the cue off; [fadingRows] when its rows are left for a crossfade;
-     * [fadingFx] how many of its effects are shrinking to nothing rather than removed.
+     * [fadingFx] how many of its effects are shrinking to nothing rather than removed; [leavingFx] what
+     * each one seen until now ran on, one a lane takes off at once included.
      */
-    data class Released(val last: Boolean, val fxRemoved: Int, val fadingRows: Boolean, val fadingFx: Int = 0) {
+    data class Released(
+        val last: Boolean,
+        val fxRemoved: Int,
+        val fadingRows: Boolean,
+        val fadingFx: Int = 0,
+        val leavingFx: List<FxTargetRef> = emptyList(),
+    ) {
         companion object {
             val NOT_HELD = Released(last = false, fxRemoved = 0, fadingRows = false)
         }
@@ -276,7 +291,8 @@ class CueHolds internal constructor(
      * BACK, a reload) fires none. [stackTag] is the stack an effect is tagged with, null for a loose
      * hold.
      *
-     * [fadeMs] and [curve] are the GO's fade, which an [Arrival.FADE_IN]'s effects grow over.
+     * [fadeMs] and [curve] are the GO's fade, which an [Arrival.FADE_IN]'s effects grow over, or each on its own of
+     * [fxTimes] where the GO's cue has lanes.
      * [adoptFrom] is the cue the same GO is about to take off (its last hold is the one the caller
      * releases next): an effect of this cue that matches one of that cue's live instances — the same
      * stored Look or palette effect, on the same target, with the same settings; or an ad-hoc effect
@@ -301,9 +317,10 @@ class CueHolds internal constructor(
         /** Whether [hold]'s stack is a busk stack on *Replaces* (busk-stack plan D7). */
         replaces: Boolean = false,
         adoptLeavingFrom: Set<Int> = emptySet(),
+        fxTimes: TransitionPlan.FxTimes? = null,
     ): Acquired {
         val (first, stamp) = synchronized(lock) { registerLocked(data.cueId, hold, Stamp(holdPriority, replaces)) }
-        val fade = if (arrival == Arrival.FADE_IN) Fade(fadeMs, curve, crossfade = true, fromWhereItStands = data.cueId in adoptLeavingFrom) else Fade.SNAP
+        val fade = if (arrival == Arrival.FADE_IN) Fade(fadeMs, curve, crossfade = true, fromWhereItStands = data.cueId in adoptLeavingFrom, lanes = fxTimes) else Fade.SNAP
         return afterRegister(state, data, hold, first, stamp, fade, scope, fireEvents, stackTag, adoptFrom, adoptLeavingFrom)
     }
 
@@ -325,11 +342,23 @@ class CueHolds internal constructor(
         val fromWeight: Double = 0.0,
         /** A crossfade's arrival that leaves the rows' weights as they are, part way out. */
         val standing: Boolean = false,
-        /** How long the effects of a release wait before they go. */
-        val delayMs: Long = 0,
+        /** When each effect comes or goes, where the GO's cue has lanes. */
+        val lanes: TransitionPlan.FxTimes? = null,
+        /** The effects are a stack's that the GO lets go of. */
+        val released: Boolean = false,
     ) {
-        /** Whether the effects ramp; a crossfade of 0 ms moves them as a snap does. */
-        val fades: Boolean get() = crossfade && (durationMs > 0 || delayMs > 0)
+        /** Whether effects ramp; a crossfade of 0 ms with no lanes moves them as a snap does. */
+        val fades: Boolean get() = crossfade && (durationMs > 0 || lanes != null)
+
+        private val whole = TransitionPlan.Slot(0, durationMs, curve)
+
+        fun arriving(effect: FxInstance): TransitionPlan.Slot = lanes?.arriving(effect.target.targetRef) ?: whole
+
+        fun leaving(effect: FxInstance): TransitionPlan.Slot = when {
+            lanes == null -> whole
+            released -> lanes.released(effect.target.targetRef)
+            else -> lanes.leaving(effect.target.targetRef)
+        }
 
         companion object {
             val SNAP = Fade(0, EasingCurve.LINEAR, crossfade = false)
@@ -383,7 +412,7 @@ class CueHolds internal constructor(
         try {
             if (!first) {
                 fxEngine.restampCues(mapOf(cueId to stamp))
-                return Acquired(first = false, fxCount = 0, hasRows = fxEngine.cueLayer.hasAssignments(cueId))
+                return Acquired(first = false, fxCount = 0, hasRows = fxEngine.cueLayer.hasAssignments(cueId), start = crossfades.startNow())
             }
             // Before its rows are published, so they arrive in their group.
             fxEngine.cueLayer.setReplaceGroup(cueId, stamp.replaceGroup)
@@ -404,7 +433,7 @@ class CueHolds internal constructor(
                 // would make the next acquire a restamp of a cue that is not on stage. What it took
                 // over goes back first, so the outgoing cue the GO now keeps still runs it.
                 runCatching { giveBack(state, adopted) }
-                runCatching { takeOff(state, cueId, Fade.SNAP) }
+                runCatching { takeOff(state, cueId, Fade.SNAP, crossfades.startNow()) }
                 synchronized(lock) {
                     live[cueId]?.let { cue -> cue.holds.remove(hold); if (cue.holds.isEmpty()) forgetLocked(cueId) }
                     publishLocked()
@@ -426,8 +455,8 @@ class CueHolds internal constructor(
      * Let [hold] on [cueId] go. On its last hold this takes the cue off (see the class KDoc): on
      * [Departure.SNAP] its rows are dropped and its effects removed; on [Departure.FADE_OUT] its rows
      * are left at full weight for the caller's crossfade and its effects shrink to nothing over
-     * [fadeMs] on [curve], [delayMs] from now for a [Departure.RELEASE]. Otherwise it only restamps. A hold the cue does not have answers
-     * [Released.NOT_HELD].
+     * [fadeMs] on [curve] from [start], or each on its own of [fxTimes] where the GO's cue has lanes. Otherwise it only
+     * restamps. A hold the cue does not have answers [Released.NOT_HELD].
      */
     internal fun release(
         state: State,
@@ -436,7 +465,8 @@ class CueHolds internal constructor(
         departure: Departure,
         fadeMs: Long = 0,
         curve: EasingCurve = EasingCurve.LINEAR,
-        delayMs: Long = 0,
+        start: FadeStart = crossfades.startNow(),
+        fxTimes: TransitionPlan.FxTimes? = null,
     ): Released {
         val remaining = synchronized(lock) {
             val cue = live[cueId] ?: return Released.NOT_HELD
@@ -454,9 +484,10 @@ class CueHolds internal constructor(
                 state, cueId,
                 when (departure) {
                     Departure.SNAP -> Fade.SNAP
-                    Departure.FADE_OUT -> Fade(fadeMs, curve, crossfade = true)
-                    Departure.RELEASE -> Fade(fadeMs, curve, crossfade = true, fromWhereItStands = true, delayMs = delayMs)
+                    Departure.FADE_OUT -> Fade(fadeMs, curve, crossfade = true, lanes = fxTimes)
+                    Departure.RELEASE -> Fade(fadeMs, curve, crossfade = true, fromWhereItStands = true, lanes = fxTimes, released = true)
                 },
+                start,
             )
         } finally {
             onChanged()
@@ -493,7 +524,7 @@ class CueHolds internal constructor(
         val acquired = if (registered == null) {
             currentStamp(cueId)?.let { fxEngine.restampCues(mapOf(cueId to it)) }
             onChanged()
-            Acquired(first = false, fxCount = 0, hasRows = fxEngine.cueLayer.hasAssignments(cueId))
+            Acquired(first = false, fxCount = 0, hasRows = fxEngine.cueLayer.hasAssignments(cueId), start = crossfades.startNow())
         } else {
             val (first, stamp) = registered
             afterRegister(state, data, hold, first, stamp, Fade.SNAP, scope, fireEvents, stackTag = null, adoptFrom = null)
@@ -687,7 +718,8 @@ class CueHolds internal constructor(
             )
         }
 
-        val nowMs = System.currentTimeMillis()
+        val start = crossfades.startNow()
+        val nowMs = start.wallMs
         val keptPool = takeBack(cueId).toMutableList()
         // In compose order, so which of two instances sharing a key is handed on never depends on
         // the engine's map order.
@@ -773,22 +805,25 @@ class CueHolds internal constructor(
 
             // On a fade they arrive from nothing, set before the add so no pass paints them at full.
             if (fade.fades) {
-                for (instance in spawning) instance.carryEnvelope(FxEnvelope.ramp(0.0, 1.0, fade.durationMs, fade.curve, nowMs))
+                for (instance in spawning) instance.carryEnvelope(FxEnvelope.ramp(0.0, 1.0, fade.arriving(instance), nowMs))
             }
             fxEngine.addFxBatch(spawning)
             span?.setData("cue.effects", spawning.size)
             span?.setData("cue.effects_continuing", adopted.size + kept.size)
         }
+        val fromNothing = spawning + kept.filterNot { it.isSeen(nowMs) }
+        val arrivingFx = (spawning + kept.filter { it.envelope.at(nowMs) < 1.0 }).map { it.target.targetRef }
+        val leavingFx = keptPool.filter { it.isSeen(nowMs) }.map { it.target.targetRef }
         // Its own instances under the hold that took it back, from where they stand; and what it no
         // longer cooks to finishes going.
         if (kept.isNotEmpty()) {
             fxEngine.retagFx(kept) {}
-            if (fade.fades) fxEngine.fadeInFx(kept, fade.durationMs, fade.curve, nowMs) else fxEngine.settleFx(kept)
+            if (fade.fades) fxEngine.fadeInFx(kept, nowMs, fade::arriving) else fxEngine.settleFx(kept)
         }
-        if (keptPool.isNotEmpty()) fxEngine.fadeOutFx(keptPool, if (fade.fades) fade.durationMs else 0, fade.curve, nowMs)
+        if (fade.fades) fxEngine.fadeOutFx(keptPool, nowMs, fade::leaving) else fxEngine.fadeOutFx(keptPool, 0)
         // An instance carried over keeps its old compose order; the cue's layer order decides.
         if (kept.isNotEmpty() || adopted.isNotEmpty()) fxEngine.restampComposeOrder(ordered)
-        val fadingFx = if (fade.fades) spawning.size + kept.size else 0
+        val fadingFx = if (fade.fades) (spawning + kept).count { fade.arriving(it).endMs > 0 } else 0
         val fxCount = ordered.size
 
         // Its rows. On a crossfade the cue arrives at weight 0 atomically with the insert and the
@@ -824,7 +859,8 @@ class CueHolds internal constructor(
         }
         return Acquired(
             first = true, fxCount = fxCount, hasRows = hasRows, fadingFx = fadingFx, adopted = adopted.toList(),
-            incomingFrom = if (hasRows && fade.crossfade) fade.fromWeight else 0.0,
+            incomingFrom = if (hasRows && fade.crossfade) fade.fromWeight else 0.0, start = start,
+            arrivingFx = arrivingFx, fromNothing = fromNothing, leavingFx = leavingFx,
         )
     }
 
@@ -1031,15 +1067,18 @@ class CueHolds internal constructor(
     /**
      * The cue's contribution, down: its triggers and timed effects stopped, its effects removed — by
      * cue, never by stack, since another stack's effects are not its — or shrinking to nothing over
-     * [fade], and its rows dropped, or left at full weight for a crossfade.
+     * [fade] from [start], and its rows dropped, or left at full weight for a crossfade.
      *
      * Timed effects and triggers stop at once even on a fade: they are fired, not held, and the
      * trigger manager's own sweep takes them.
      */
-    private fun takeOff(state: State, cueId: Int, fade: Fade): Released {
+    private fun takeOff(state: State, cueId: Int, fade: Fade, start: FadeStart): Released {
         state.cueTriggerManager.deactivateTriggersForCue(cueId)
+        val running = fxEngine.cueFx(cueId)
+        val leavingFx = running.filter { it.isSeen(start.wallMs) }.map { it.target.targetRef }
         val (removed, fadingFx) = if (fade.fades) {
-            0 to fxEngine.fadeOutFx(fxEngine.cueFx(cueId), fade.durationMs, fade.curve, delayMs = fade.delayMs)
+            val left = fxEngine.fadeOutFx(running, start.wallMs, fade::leaving)
+            running.size - left to left
         } else {
             fxEngine.removeCueFx(cueId) to 0
         }
@@ -1050,7 +1089,7 @@ class CueHolds internal constructor(
         } else {
             fxEngine.cueLayer.removeAssignments(cueId)
         }
-        return Released(last = true, fxRemoved = removed, fadingRows = fading, fadingFx = fadingFx)
+        return Released(last = true, fxRemoved = removed, fadingRows = fading, fadingFx = fadingFx, leavingFx = leavingFx)
     }
 
     /**
@@ -1243,6 +1282,9 @@ internal fun CueHolds.toggleLooseCue(state: State, cueId: Int, scope: CoroutineS
     } else {
         takeLooseCue(state, cueId, scope = scope)?.let { true to it.acquired.fxCount }
     }
+
+/** Whether a fade has this effect above nothing at [nowMs]. */
+internal fun FxInstance.isSeen(nowMs: Long): Boolean = envelope.at(nowMs) > 0.0
 
 /** A GO's effects: those that grow over its fade, those that shrink over it, and those that run on as they are, by the incoming cue's. */
 internal class FxChange(val arriving: List<FxInstance>, val leaving: List<FxInstance>, val shared: List<FxInstance>)
