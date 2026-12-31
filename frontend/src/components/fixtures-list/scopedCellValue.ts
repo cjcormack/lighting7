@@ -2,18 +2,19 @@ import { channelKey } from '../../hooks/useAttributeValues'
 import { aggregateCellValue } from './useRowValues'
 import type { CellResolution, ColumnKey } from './columns'
 import type { ChannelRef } from '../../store/fixtures'
+import type { PaletteReference } from '../../api/paletteReference'
 import { whiteLevelsFor } from '../../lib/whiteMix'
-import { isReleasableOwner, type ProgrammerKeyState } from '../../api/programmerWsApi'
+import { isReleasableOwner, recordedEntry, type ProgrammerEntry, type ProgrammerKeyState } from '../../api/programmerWsApi'
 import type { CellValue } from './useRowValues'
 import type { CellReference, StagedValue } from './useRowOwnership'
 
 /**
  * Building cell values for a scope the wire cannot answer for.
  *
- * The programmer grid reads three scopes — Output, Local, one layer — and only Output is a
- * channel read. The other two are keyed by `(targetKey, attribute)`: Local asks "did the
- * *operator* set this?", a layer asks "does this Look hold a row for it?". Both answer with a
- * canonical assignment string, which `parseProgrammerValue` turns into a [StagedValue].
+ * The programmer grid reads four scopes — All, Yours, Output, one layer — and only Output is a
+ * channel read. The others are keyed by `(targetKey, attribute)`: All asks "what does the programmer
+ * hold here?", Yours "did the *operator* set this?", a layer "does this Look hold a row for it?". Each
+ * answers with a canonical assignment string, which `parseProgrammerValue` turns into a [StagedValue].
  *
  * Everything here is pure and has no store dependency, which is deliberate — this is where the
  * scope logic is actually testable, so the hooks above it stay thin subscription wrappers.
@@ -23,7 +24,7 @@ import type { CellReference, StagedValue } from './useRowOwnership'
  *
  * - it cannot express *unset*. Everything a derived source does not hold reads 0, and `holds()`
  *   lives on `DerivedChannelSource` rather than on `ChannelSource`, so it never reaches
- *   `getChannelValue`. "Held at 0" versus "nobody set this" is the entire point of Local scope —
+ *   `getChannelValue`. "Held at 0" versus "nobody set this" is the entire point of All and Yours —
  *   a zero there would answer "what will Record take?" with a confident lie;
  * - a Look row can name a **group**, which has no universe or channel at all;
  * - `createProgrammerChannelSource` fans a property entry out into channels, so re-aggregating
@@ -38,7 +39,7 @@ import type { CellReference, StagedValue } from './useRowOwnership'
 export interface CellState {
   /**
    * Absent means **nobody set this in this scope** — render an em-dash, never a zero. Output
-   * always has a value (the wire always has an opinion); Local and Layer frequently do not, and
+   * always has a value (the wire always has an opinion); the other scopes frequently do not, and
    * that absence is the information.
    */
   value?: CellValue
@@ -51,24 +52,60 @@ export interface CellState {
    */
   tone?: 'inert' | 'untargeted'
   /**
-   * The cue editor's Values grid only (show-cue-editing plan D2): where the composed value came
-   * from — one of the cue's own rows, the Look layer that won it, or several across the row.
+   * *All*, *Yours* and the cue editor's Values grid: where the value came from — the operator's or
+   * the cue's own, the layer that won it, or several across the row.
    */
-  source?: CueCellStateSource
+  source?: CellStateSource
   /** A focused Look's cell whose stored row is a palette reference (palette-references plan D18). */
   reference?: CellReference
 }
 
+/** A layer's value on one head and property, under an own one: *Back to the Look* gives it. */
+export interface CoveredLayer {
+  layerId: number | null
+  name: string | null
+  /** The canonical literal. */
+  value: string
+}
+
+/** Where one head's value came from, as the programmer's entries and a cue's cook both say it. */
+export type HeadValueSource =
+  | {
+      kind: 'own'
+      targetType: 'fixture' | 'group'
+      targetKey: string
+      covers?: CoveredLayer
+      /** The group whose own row lies directly beneath, which the head goes back to before any layer's. */
+      overGroup?: string
+      reference?: PaletteReference
+    }
+  | { kind: 'layer'; layerId: number | null; name: string | null }
+
+/** One head's value: the canonical literal and what said it. */
+export interface HeadValue {
+  value: string
+  source: HeadValueSource
+}
+
+/** What a cell's own values cover: the layer's name, null where they cover several, and its value there. */
+export interface CellCovers {
+  name: string | null
+  value?: CellValue
+  /** How many of the heads with an own value it is, where not all of them. */
+  heads?: { count: number; of: number }
+}
+
 /**
- * See [CellState.source]. `overrides` names the Look an own value sits over, where one is known, and
- * `group` the group whose own row it is; a `reference` is own rows some or all of whose heads are
- * palette references.
+ * See [CellState.source]. `covers` is the layer's value under the cell's own ones, where a layer sets
+ * any of them, `group` the group whose own row it is and `overGroup` one whose own row lies beneath (null:
+ * several); a `reference` is own values some or all of whose heads are palette references. A `mixed` cell
+ * carries the reference its own values hold, and `layersOnly` where it has no own value.
  */
-export type CueCellStateSource =
-  | { kind: 'own'; overrides?: string; group?: string }
+export type CellStateSource =
+  | { kind: 'own'; covers?: CellCovers; group?: string; overGroup?: string | null }
   | { kind: 'layer'; name: string | null }
-  | { kind: 'mixed' }
-  | { kind: 'reference'; reference: CellReference; overrides?: string; group?: string }
+  | { kind: 'mixed'; covers?: CellCovers; reference?: CellReference; layersOnly?: true }
+  | { kind: 'reference'; reference: CellReference; covers?: CellCovers; group?: string }
 
 export type RowCellStates = Partial<Record<ColumnKey, CellState>>
 
@@ -86,10 +123,11 @@ export type StagedPart =
   | { controls: ReadonlyMap<string, number>; complete: true }
 
 /**
- * Is this key one the **operator** set, rather than one a Look layer or the check put there?
+ * This key's entry where the **operator** set it, rather than a Look layer or the check; under a check,
+ * the operator's value it holds the head over.
  *
  * `owner` is the winning slot's owner, and `layers` and `check` are the ones the layer stack and the
- * check write under, so this is the discriminator Local scope turns on.
+ * check write under, so this is what tells *Yours* from a Look's in the programmer's grid.
  *
  * Provenance (`source === 'PROGRAMMER' && layerId == null`) says the same thing most of the time
  * and **must not** be the primary test, for two reasons that both bite in normal use: while
@@ -97,8 +135,9 @@ export type StagedPart =
  * `useRowOwnership.sourceFor` documents), and a parked property reports `PARKED` while still
  * holding the operator's entry that Record would take.
  */
-export function isLocalEntry(state: ProgrammerKeyState | undefined): boolean {
-  return state?.entry != null && isReleasableOwner(state.entry.owner)
+export function localEntry(state: ProgrammerKeyState | undefined): ProgrammerEntry | undefined {
+  const entry = recordedEntry(state?.entry)
+  return entry != null && isReleasableOwner(entry.owner) ? entry : undefined
 }
 
 /**

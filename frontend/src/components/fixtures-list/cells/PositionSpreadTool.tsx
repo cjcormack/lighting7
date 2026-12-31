@@ -29,9 +29,9 @@ export function PositionSpreadTool({ heads, onOpened }: { heads: number; onOpene
 
   const refusal =
     scope?.kind === 'output'
-      ? 'Output is a read of the cook — switch to Local to fan these heads'
+      ? 'Output is a read of the cook — switch to All to fan these heads'
       : focusedPalette != null
-        ? 'This layer applies a palette — switch to Local to fan these heads'
+        ? 'This layer applies a palette — switch to All to fan these heads'
         : heads < 2
           ? 'A fan needs two or more heads — select more cells in this column'
           : null

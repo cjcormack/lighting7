@@ -33,7 +33,7 @@ const store = {
   live: { projectId: 6, entries: {} } as LiveScenery,
   programmer: { projectId: 6, elements: [] } as ProgrammerScenery,
   blind: false,
-  scope: { kind: 'local' } as ProgrammerScope | null,
+  scope: { kind: 'all' } as ProgrammerScope | null,
   layers: [] as { layerId: number; source: { kind: 'LOOK' | 'PALETTE'; id: number; uuid: string; name: string } }[],
   lookScenery: [] as SceneryChange[],
   lookSceneryById: {} as Record<number, SceneryChange[]>,
@@ -66,7 +66,10 @@ vi.mock('@/store/looks', () => ({
   },
 }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => store.blind }))
-vi.mock('./ProgrammerScope', () => ({ useProgrammerScope: () => store.scope }))
+vi.mock('./ProgrammerScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ProgrammerScope')>()),
+  useProgrammerScope: () => store.scope,
+}))
 
 import { resetProgrammerFadeStore, setProgrammerFade } from '@/lib/programmerFade'
 import {
@@ -120,7 +123,7 @@ afterEach(() => {
   store.live = { projectId: 6, entries: {} }
   store.programmer = { projectId: 6, elements: [] }
   store.blind = false
-  store.scope = { kind: 'local' }
+  store.scope = { kind: 'all' }
   store.layers = []
   store.lookScenery = []
   store.lookSceneryById = {}
@@ -196,7 +199,7 @@ describe('grouping and filters', () => {
   })
 })
 
-describe('the Local arm', () => {
+describe('the own arm', () => {
   it('writes the programmer at its fade, rings what it holds, and releases it', () => {
     setProgrammerFade('2000')
     store.programmer = { projectId: 6, elements: [{ elementUuid: 'moon', state: { trimM: 3 } }] }
@@ -208,7 +211,7 @@ describe('the Local arm', () => {
       },
     }
     draw()
-    expect(screen.getByTestId('subject')).toHaveTextContent('1 held · Local')
+    expect(screen.getByTestId('subject')).toHaveTextContent('1 held · Yours')
     const moon = row('moon')!
     expect(moon.getAttribute('data-held')).toBe('true')
     expect(moon.className).toContain('ring-primary')

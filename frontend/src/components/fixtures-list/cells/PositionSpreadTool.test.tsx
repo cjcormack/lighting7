@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
  * single head — but not a Look layer, which a fan lands in.
  */
 
-const state = vi.hoisted(() => ({ scope: { kind: 'local' } as unknown, template: null as unknown }))
+const state = vi.hoisted(() => ({ scope: { kind: 'all' } as unknown, template: null as unknown }))
 vi.mock('@/components/programmer/ProgrammerScope', () => ({ useProgrammerScope: () => state.scope }))
 vi.mock('@/components/programmer/FocusedPaletteLayer', () => ({ useFocusedPaletteLayer: () => state.template }))
 
@@ -27,7 +27,7 @@ const button = () => screen.getByRole('button', { name: 'Fan…' })
 
 afterEach(() => {
   cleanup()
-  state.scope = { kind: 'local' }
+  state.scope = { kind: 'all' }
   state.template = null
 })
 

@@ -4,16 +4,16 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
 import {
+  cellSourceClass,
+  cellSourceTitle,
   cellTitle,
-  cueSourceCellClass,
-  cueSourceTitle,
   lookLayerCellClass,
   referenceCellClass,
   referencePillText,
   referenceTitle,
 } from './ownership'
 import { aggregateCellOwnership, type CellReference } from './useRowOwnership'
-import { cueSourceOf } from './useScopedRowValues'
+import { cellSourceOf } from './useScopedRowValues'
 import { referenceAcross } from './cellReference'
 import type { ProgrammerEntry, ProgrammerKeyState } from '@/api/programmerWsApi'
 import type { PaletteReference } from '@/api/paletteReference'
@@ -138,36 +138,36 @@ describe('the cue editor’s Values grid (D18)', () => {
     ({ kind: 'own', targetType: 'fixture', targetKey: 'x', ...(reference ? { reference } : {}) }) as const
 
   it('keeps the cue’s ring and takes the reference’s teal edge', () => {
-    const source = cueSourceOf([{ head: 'spot-3', source: own(DSR) }], ['spot-3'])
+    const source = cellSourceOf([{ head: 'spot-3', source: own(DSR) }], ['spot-3'])
     expect(source.kind).toBe('reference')
-    const cls = cueSourceCellClass(source)
+    const cls = cellSourceClass(source)
     expect(cls).toContain('ring-blue-400/60')
     expect(cls).toContain('inset_3px_0_0_var(--color-teal-400)')
-    expect(cueSourceTitle(source, 'Spot 3')).toBe('Own: DSR Focus, Spot 3’s row')
+    expect(cellSourceTitle(source, { head: 'Spot 3', own: 'Own' })).toBe('Own: DSR Focus, Spot 3’s row')
   })
 
-  it('names a group’s own reference row as the group’s, and the Look it overrides', () => {
+  it('names a group’s own reference row as the group’s, and the Look it covers', () => {
     const group = (head: string) => ({
       head,
-      source: { kind: 'own', targetType: 'group', targetKey: 'Front', overrides: 'Scrim', reference: DSR } as const,
+      source: { kind: 'own', targetType: 'group', targetKey: 'Front', reference: DSR } as const,
     })
-    const source = cueSourceOf([group('a'), group('b')], ['a', 'b'])
-    expect(source).toMatchObject({ kind: 'reference', group: 'Front', overrides: 'Scrim' })
-    expect(cueSourceTitle(source)).toBe('Own: DSR Focus, Front’s row · overrides Scrim')
+    const source = cellSourceOf([group('a'), group('b')], ['a', 'b'], { name: 'Scrim' })
+    expect(source).toMatchObject({ kind: 'reference', group: 'Front', covers: { name: 'Scrim' } })
+    expect(cellSourceTitle(source, { own: 'Own' })).toBe('Own: DSR Focus, Front’s row. Scrim sets this too.')
   })
 
   it('edges a Look-won cell violet, never the reference’s teal', () => {
-    const cls = cueSourceCellClass({ kind: 'layer', name: 'Scrim' })
+    const cls = cellSourceClass({ kind: 'layer', name: 'Scrim' })
     expect(cls).toContain('var(--color-violet-400)')
     expect(cls).not.toContain('teal')
   })
 
   it('is a plain own row where no head references', () => {
-    expect(cueSourceOf([{ head: 'spot-3', source: own() }], ['spot-3']).kind).toBe('own')
+    expect(cellSourceOf([{ head: 'spot-3', source: own() }], ['spot-3']).kind).toBe('own')
   })
 
   it('counts a group row’s referencing heads', () => {
-    const source = cueSourceOf(
+    const source = cellSourceOf(
       [
         { head: 'a', source: own(DSR) },
         { head: 'b', source: own() },
@@ -175,7 +175,7 @@ describe('the cue editor’s Values grid (D18)', () => {
       ['a', 'b'],
     )
     expect(source).toEqual({ kind: 'reference', reference: expect.objectContaining({ count: 1, of: 2 }) })
-    expect(cueSourceCellClass(source)).toContain('border-dashed')
+    expect(cellSourceClass(source)).toContain('border-dashed')
   })
 })
 

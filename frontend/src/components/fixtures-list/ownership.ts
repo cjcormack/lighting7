@@ -1,7 +1,10 @@
 import { computeCombinedCss } from '../../lib/colourMath'
 import { resolveSettingOption } from '../../hooks/useAttributeValues'
 import type { CellResolution } from './columns'
-import type { CellState, CueCellStateSource } from './scopedCellValue'
+import { controlReading } from './controlReading'
+import { toPct } from '../editor/cellPercent'
+import { dmxToCentre, formatCentre } from '../../lib/positionScale'
+import type { CellCovers, CellState, CellStateSource } from './scopedCellValue'
 import type { CellValue } from './useRowValues'
 import type {
   CellLayer,
@@ -144,13 +147,12 @@ export function layerCellClass(state: CellState | undefined): string {
 }
 
 /**
- * Cell styling for the **cue editor's Values grid** (show-cue-editing plan D2, §4.1): a 3px left
- * edge saying where the composed value came from — blue for one of the cue's own rows (with the
- * faint wash an own value wears on the board), a Look's violet for a value a layer won (D19: teal is a
- * palette reference's), and a muted edge where the row's heads disagree. A cell the cue composes
- * nothing on gets nothing.
+ * Cell styling where a cell says its **source** — the programmer's *All* and *Yours*, and the cue
+ * editor's Values grid: a 3px left edge saying where the value came from — blue for an own value, a
+ * layer's violet (teal is a palette reference's), and a muted edge where the row's heads disagree. An
+ * own value over a layer's also wears `CoveredCorner`. A cell nothing sets gets nothing.
  */
-export function cueSourceCellClass(source: CueCellStateSource | undefined): string {
+export function cellSourceClass(source: CellStateSource | undefined): string {
   if (!source) return ''
   switch (source.kind) {
     case 'own':
@@ -160,34 +162,103 @@ export function cueSourceCellClass(source: CueCellStateSource | undefined): stri
     case 'mixed':
       return 'rounded-sm shadow-[inset_3px_0_0_var(--color-muted-foreground)]'
     case 'reference':
-      // The cue's own value, so the cue's blue stays as a ring and the edge is the reference's (D18).
+      // The own value's blue stays as a ring and the edge is the reference's (D18).
       return isWholeReference(source.reference)
         ? 'rounded-sm ring-1 ring-inset ring-blue-400/60 shadow-[inset_3px_0_0_var(--color-teal-400)] bg-teal-400/[0.06]'
         : 'rounded-sm border border-dashed border-teal-400/70 bg-teal-400/5'
   }
 }
 
+/** Whose an own value is: the cue's in its editor, the operator's in the programmer. */
+export type OwnWord = 'Own' | 'Yours'
+
+/** What a cell's own values cover, or undefined where they cover nothing. */
+export function coversOf(source: CellStateSource | undefined): CellCovers | undefined {
+  return source == null || source.kind === 'layer' ? undefined : source.covers
+}
+
+/** *Whole Stage has 75%*, over part of a row *Whole Stage has 75% on 1 of 4 heads* — what an own value covers. */
+export function coversSentence(source: CellStateSource | undefined): string | undefined {
+  const covers = coversOf(source)
+  if (!covers) return undefined
+  const heads = covers.heads ? ` on ${covers.heads.count} of ${covers.heads.of} heads` : ''
+  if (covers.name == null) return `More than one Look sets this underneath${heads}`
+  return covers.value ? `${covers.name} has ${cellValueText(covers.value)}${heads}` : `${covers.name} sets this too${heads}`
+}
+
 /**
- * The hover naming a cue cell's source: *Own*, *Own · overrides Scrim*, *From Scrim*, a reference's
- * *Own: DSR Focus, Spot 3’s row* ([head] the row's name).
+ * The hover naming a cell's source: *55% here. Whole Stage has 75%.*, *75%, from Whole Stage.*, a
+ * reference's *Yours: DSR Focus, Spot 3’s row* ([head] the row's name).
  */
-export function cueSourceTitle(source: CueCellStateSource | undefined, head?: string): string | undefined {
+export function cellSourceTitle(
+  source: CellStateSource | undefined,
+  { value, head, own }: { value?: CellValue; head?: string; own: OwnWord },
+): string | undefined {
   if (!source) return undefined
+  const text = value ? cellValueText(value) : 'A value'
+  const under = coversSentence(source)
   switch (source.kind) {
     case 'own': {
-      const parts = [source.group != null ? `Own · ${source.group}’s row` : 'Own']
-      if (source.overrides) parts.push(`overrides ${source.overrides}`)
-      return parts.join(' · ')
+      const over = source.overGroup === undefined ? undefined : `over ${source.overGroup ?? 'a group'}’s own row`
+      const words = under
+        ? `${text} here${over ? `, ${over}` : ''}. ${under}.`
+        : over
+          ? `${text} here, ${over}.`
+          : `${text}, ${own === 'Own' ? 'this cue’s' : 'your'} own. No Look sets it.`
+      if (source.group == null) return words
+      return own === 'Own' ? `${words} ${source.group}’s row.` : `${words} Set through ${source.group}.`
     }
     case 'layer':
-      return source.name ? `From ${source.name}` : 'From a Look layer'
-    case 'mixed':
-      return 'Mixed across this row — own rows and Looks'
+      return `${text}, from ${source.name ?? 'a Look layer'}.`
+    case 'mixed': {
+      const mix = source.layersOnly ? 'more than one Look' : own === 'Own' ? 'own rows and Looks' : 'your values and Looks'
+      const words = `Mixed across this row — ${mix}`
+      const reference = source.reference && referenceTitle(own, source.reference, source.reference.name, head)
+      return [words, reference, under && `${under}.`].filter(Boolean).join('. ')
+    }
     case 'reference': {
-      const words = referenceTitle('Own', source.reference, source.reference.name, head, source.group)
-      return source.overrides ? `${words} · overrides ${source.overrides}` : words
+      const words = referenceTitle(own, source.reference, source.reference.name, head, source.group)
+      return under ? `${words}. ${under}.` : words
     }
   }
+}
+
+/** Why ⌫ left a selection alone: every value in it is a layer's. [names] are the layers' own. */
+export function nothingOwnMessage(names: ReadonlySet<string | null>, own: OwnWord): string {
+  const [name] = names
+  const setter = names.size === 1 && name != null ? `${name} sets it` : 'the Looks set it'
+  return `Nothing of ${own === 'Own' ? 'this cue’s' : 'your'} own to take off here — ${setter}`
+}
+
+/** Why ⌫ left a cue's selection alone: its heads draw a group's own row, which only the group's row can take off. */
+export function groupRowMessage(groups: ReadonlySet<string>): string {
+  const [name] = groups
+  return groups.size === 1
+    ? `Nothing of these heads’ own to take off here — the value is ${name}’s row`
+    : 'Nothing of these heads’ own to take off here — the values are their groups’ rows'
+}
+
+/** A cell's value as the cell writes it. */
+export function cellValueText(value: CellValue): string {
+  switch (value.kind) {
+    case 'slider':
+      return value.isUniform ? `${toPct(value.min)}%` : `${toPct(value.min)}–${toPct(value.max)}%`
+    case 'colour':
+      return value.isUniform ? `${value.r},${value.g},${value.b}` : 'mixed colours'
+    case 'position':
+      return value.isUniform ? `${formatCentre(centre(value.panNormalized))},${formatCentre(centre(value.tiltNormalized))}` : 'mixed positions'
+    case 'setting':
+      return value.isUniform ? (value.option?.displayName ?? String(value.level)) : 'mixed settings'
+    case 'controls': {
+      const held = value.controls.filter((control) => control.level != null)
+      return held.map((control) => `${control.attribute.displayName} ${controlReading(control)}`).join(' · ')
+    }
+  }
+}
+
+/** A share of an axis's travel on the desk's centre scale. */
+function centre(normalized: number): number {
+  return dmxToCentre(normalized * 255, { min: 0, max: 255 })
 }
 
 /**

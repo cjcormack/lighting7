@@ -232,7 +232,7 @@ describe('PositionCell', () => {
 
     it('refuses with the reason and sends nothing', async () => {
       localStorage.setItem('desk.positionPad.mode', '"STAGE"')
-      jog.refusal = 'Output is a read of the cook — switch to Local to move these heads'
+      jog.refusal = 'Output is a read of the cook — switch to All to move these heads'
       draw([MOVER])
       const pad = await screen.findByTestId('stage-jog-pad')
       expect(pad).toHaveAttribute('title', jog.refusal)

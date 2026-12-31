@@ -373,6 +373,18 @@ class ProgrammerLayerTest {
     }
 
     @Test
+    fun `a layer that contributes nothing does not shift the name of the one that won`() {
+        val rig = newRig()
+        val off = warmLayer(layerId = 8, sortOrder = 0).copy(enabled = false, source = LayerSource.look(6, UUID.randomUUID(), "Off"))
+        rig.programmerStore.mutateLayers { listOf(off, warmLayer(layerId = 9, sortOrder = 1)) to Unit }
+        rig.programmerStore.putLayerSlots(
+            listOf(ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u), layerIndex = 0, pressSeq = 0L)),
+        )
+
+        assertEquals("Warm Wash", rig.engine.provenance.compute().first { it.attribute == "dimmer" }.layerSource?.name)
+    }
+
+    @Test
     fun `a local busk over a layer reports no layer, because the layer did not win`() {
         // The restriction that makes the entry above trustworthy. A layer slot sits at the tail of
         // its stack, so an operator's own write outranks it — and naming the Look there would tell

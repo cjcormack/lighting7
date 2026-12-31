@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { CoveredValueContext } from './coveredValue'
 import { useEditorForm } from './EditorSurface'
 
 /**
  * The popover's first line: what the edit lands on, and which column it is (editor-kit plan D8).
  *
- * *4 heads · Local* on the left — the batch and the scope, or the Look's name in layer scope, which
+ * *4 heads · Yours* on the left — the batch and the scope, or the Look's name in layer scope, which
  * no editor said before — and the column on the right. It replaced *Applying to N targets*, which
  * was drawn only for a batch, said nothing about where the value would land, and left the popover
  * nameless: a popover has no header, so this is the one place its column is written.
@@ -15,6 +17,9 @@ import { useEditorForm } from './EditorSurface'
  * the count where the band above the grid already says it. Read off the same shared media store
  * `EditorSurface` decides the form from, so the line and the surface cannot disagree; a
  * subscription per *open* editor, since this mounts inside the content and not per cell.
+ *
+ * Under it, in every form, the layer value the cell's own one covers and *Back to the Look*
+ * (`CoveredValueContext`).
  */
 export function EditorLabelLine({
   subject,
@@ -38,25 +43,43 @@ export function EditorLabelLine({
   chip?: ReactNode
 }) {
   const form = useEditorForm()
-  if (form !== 'popover') {
-    return chip == null ? null : (
-      <div data-editor-source-row className={cn('flex min-w-0 items-center gap-2', className)}>
-        {chip}
+  const covered = useContext(CoveredValueContext)
+  const line =
+    form !== 'popover' ? (
+      chip != null && (
+        <div data-editor-source-row className={cn('flex min-w-0 items-center gap-2', className)}>
+          {chip}
+        </div>
+      )
+    ) : (
+      <div
+        data-editor-label-line
+        className={cn('flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground', className)}
+      >
+        <span className="min-w-0 truncate" title={title}>
+          {subject}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {column}
+          {chip}
+        </span>
       </div>
     )
-  }
   return (
-    <div
-      data-editor-label-line
-      className={cn('flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground', className)}
-    >
-      <span className="min-w-0 truncate" title={title}>
-        {subject}
-      </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        {column}
-        {chip}
-      </span>
-    </div>
+    <>
+      {line}
+      {covered && (
+        <div data-editor-covered className={cn('flex min-w-0 items-center gap-2 text-[11px]', className)}>
+          <span className="min-w-0 flex-1 truncate text-violet-700 dark:text-violet-300" title={covered.sentence}>
+            {covered.sentence}
+          </span>
+          {covered.onBack && (
+            <Button type="button" variant="outline" size="sm" className="h-6 shrink-0 px-1.5 text-[11px]" onClick={covered.onBack}>
+              Back to the Look
+            </Button>
+          )}
+        </div>
+      )}
+    </>
   )
 }

@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   selectHeads: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),
-  scope: { kind: 'local' } as { kind: string },
+  scope: { kind: 'all' } as { kind: string },
   asks: [] as { fxIds: number[]; solo?: number; window?: unknown; draft?: unknown }[],
   library: [] as Partial<FxLibraryEntry>[],
   /** Draw the real `FxPicker`, for a lane's whole session. */
@@ -178,7 +178,7 @@ beforeEach(() => {
   resetFxEditorViewStores()
   mocks.targets = FRONT
   mocks.width = 1200
-  mocks.scope = { kind: 'local' }
+  mocks.scope = { kind: 'all' }
   mocks.asks = []
   mocks.library = []
   mocks.realPicker = false

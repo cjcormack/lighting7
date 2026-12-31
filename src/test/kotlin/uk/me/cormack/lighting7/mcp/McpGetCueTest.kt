@@ -110,6 +110,49 @@ class McpGetCueTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `get_cue names the Look an own value covers, and its value there`() {
+        rig()
+        val lookId = ok("create_look", """{"name":"Base","values":[{"target":{"type":"group","key":"Wash"},"attribute":"dimmer","value":"dmx:191"}]}""")["lookId"]!!.jsonPrimitive.int
+        val cueId = ok(
+            "create_cue",
+            """{"name":"Q1","layers":[{"lookId":$lookId}],"values":[
+                {"target":{"type":"fixture","key":"hex-1"},"attribute":"dimmer","value":"dmx:140"},
+                {"target":{"type":"fixture","key":"hex-1"},"attribute":"rgbColour","value":"#ff8800"}
+            ]}""",
+        )["cueId"]!!.jsonPrimitive.int
+
+        val covered = ok("get_cue", """{"cueId":$cueId}""")["covered"]!!.jsonArray.single().jsonObject
+        assertEquals("hex-1", covered["targetKey"]!!.jsonPrimitive.content)
+        assertEquals("dimmer", covered["attribute"]!!.jsonPrimitive.content)
+        assertEquals(toolValueOf("dimmer", "140"), covered["value"]!!.jsonPrimitive.content)
+        val covers = covered["covers"]!!.jsonObject
+        assertEquals("Base", covers["sourceName"]!!.jsonPrimitive.content)
+        assertEquals(lookId, covers["sourceId"]!!.jsonPrimitive.int)
+        assertEquals(toolValueOf("dimmer", "191"), covers["value"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `get_cue names the group's own value a head goes back to before the Look's`() {
+        rig()
+        val lookId = ok("create_look", """{"name":"Base","values":[{"target":{"type":"group","key":"Wash"},"attribute":"dimmer","value":"dmx:191"}]}""")["lookId"]!!.jsonPrimitive.int
+        val cueId = ok(
+            "create_cue",
+            """{"name":"Q1","layers":[{"lookId":$lookId}],"values":[
+                {"target":{"type":"group","key":"Wash"},"attribute":"dimmer","value":"dmx:102"},
+                {"target":{"type":"fixture","key":"hex-1"},"attribute":"dimmer","value":"dmx:140"}
+            ]}""",
+        )["cueId"]!!.jsonPrimitive.int
+
+        val covers = ok("get_cue", """{"cueId":$cueId}""")["covered"]!!.jsonArray
+            .associate { it.jsonObject["targetKey"]!!.jsonPrimitive.content to it.jsonObject["covers"]!!.jsonObject }
+        val head = covers.getValue("hex-1")
+        assertEquals("Wash", head["target"]!!.jsonObject["key"]!!.jsonPrimitive.content)
+        assertEquals(toolValueOf("dimmer", "102"), head["value"]!!.jsonPrimitive.content)
+        assertTrue("sourceName" !in head, "the Look is not what it goes back to: $head")
+        assertEquals("Base", covers.entries.first { it.key != "hex-1" }.value["sourceName"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `get_cue reads every child kind in create_cue's shapes, and where the cue sits`() {
         val cueId = everyKindCue()
         val answer = ok("get_cue", """{"cueId":$cueId}""")

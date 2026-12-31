@@ -691,7 +691,7 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('asks Replace · Stack on the programmer page where a tap would land on a family already running a Local FX', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['uv'])
     render(picker({ library: 'fx', pair: MASKED }))
     expect(within(panel()).queryByRole('radio', { name: 'Stack' })).toBeNull()
@@ -716,7 +716,7 @@ describe('ApplyPicker — effects', () => {
   const start = () => fireEvent.click(panel().querySelector('[data-fx-picker]')!)
 
   it('asks a fresh start of its own landing after a stacked start, and nothing where it holds nothing', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['dimmer', 'uv'])
     render(picker({ library: 'fx', pair: MASKED }))
     landing(['dimmer'])
@@ -734,7 +734,7 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('asks a fresh start onto a held landing, on Replace, after a replacing start', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['uv'])
     render(picker({ library: 'fx', pair: MASKED }))
     landing(['dimmer'])
@@ -749,7 +749,7 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('asks again, on Replace and without the session’s FX, once that FX has stopped elsewhere', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['dimmer'])
     render(picker({ library: 'fx', pair: MASKED }))
     landing(['dimmer'])
@@ -767,7 +767,7 @@ describe('ApplyPicker — effects', () => {
   })
 
   it('keeps the FX it started for the selection it started over: elsewhere a tap starts afresh, asked on Replace', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['uv'])
     const { rerender } = render(picker({ library: 'fx', pair: MASKED }))
     act(() => fxPicker.mock.lastCall![0].onLanding(['uv']))
@@ -806,7 +806,7 @@ describe('ApplyPicker — effects', () => {
 
   it('asks from Set’s *+ FX …* band too, a door that passes nothing: the page decides', async () => {
     const { FxBand } = await import('@/components/editor/PaletteBands')
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     holders.attributes = new Set(['uv'])
     render(<FxBand projectId={1} family="COLOUR" attribute="uv" targets={HEX_1} families={['COLOUR']} />)
     fireEvent.click(screen.getByRole('button', { name: 'FX…' }))

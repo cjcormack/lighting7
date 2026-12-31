@@ -7,6 +7,8 @@ import {
   LayerLegend,
   OwnershipKey,
   OwnershipLegend,
+  ValuesKey,
+  ValuesLegend,
 } from '@/components/fixtures-list/OwnershipLegend'
 import { cn, labelUnlessCompact } from '@/lib/utils'
 import { FIXTURE_FILTER_HINT, FIXTURE_FILTER_PLACEHOLDER_SHORT } from '@/lib/fixtureFilterCopy'
@@ -18,7 +20,7 @@ import { LayerRowNotices } from './LayerRowNotices'
 import { ProgrammerScopeBand } from './ProgrammerScopeBand'
 import { ProgrammerTableTabs } from './ProgrammerTableTabs'
 import { SelectionBar } from './SelectionBar'
-import { useProgrammerScope } from './ProgrammerScope'
+import { isOwnScope, useProgrammerScope } from './ProgrammerScope'
 
 /**
  * Lit and Columns as icons below 760px of an unfolded row B, where the table tabs fold to glyphs
@@ -35,7 +37,7 @@ const PHONE_ROW_B = '@max-[600px]:gap-1.5 @max-[600px]:[&_button:not([role=tab])
  * pointed at whatever the scope band above says.
  *
  * Writes route through an `EditorContext` this component supplies itself, derived from the scope:
- * `live` for Output and Local — which since the programmer redesign means "write the programmer",
+ * `live` for Output, All and Yours — which since the programmer redesign means "write the programmer",
  * not "write DMX" — and `lookLayer` when a Look layer is focused. The page keeps its own outer
  * `live` provider for the tables, which write the programmer whatever the grid is looking at.
  *
@@ -126,7 +128,7 @@ function ProgrammerGridBody({
   leading?: ReactNode
 }) {
   // Whether the phone arm draws the key at all — see the note beside `ScopedKeyPopover` below.
-  const layerScope = useLayerScopeKey()
+  const layerScope = useScopeKey() === 'layer'
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <FixturesListContainer
@@ -188,7 +190,7 @@ function ProgrammerGridBody({
                     artboard's.
 
                     Everything after this separator goes to its icon arm while the row is folded —
-                    the scope pills through `compact`, `Lit` and `Columns` through
+                    the scope pills, one menu, through `compact`, `Lit` and `Columns` through
                     `compactControls`, the filter as its search icon — which is what
                     `PhoneLandscape` draws. It is not decoration: the tools' three words are 130px,
                     and the leading block is what pays for them. Without it the source box, a
@@ -477,10 +479,8 @@ function ProgrammerGridBody({
 
                       **Not drawn in layer scope.** The key explains the ownership tints, and
                       ownership is switched off in layer scope — the engine has no opinion about a
-                      Look's stored rows — so there is nothing for it to explain there. It is also
-                      what the phone cannot afford: two scope pills, the layer pill, the save
-                      state, the search icon, Lit, Groups and Columns are 336px of a 369px row
-                      with the key gone, and clipped at the right end with it. */}
+                      Look's stored rows — so there is nothing for it to explain there, and its room
+                      goes to the layer's name on the scope button. */}
                   {!layerScope && (
                     <ScopedKeyPopover className="hidden @max-[600px]:inline-flex [@media(max-height:500px)]:inline-flex" />
                   )}
@@ -546,16 +546,16 @@ function ProgrammerGridBody({
  * rows — so leaving the six-colour key underneath would document colours that are not on screen.
  */
 /**
- * Which of the two keys the grid's scope wants — the footer legend and the phone's key popover
- * are two renderings of one question, and this is where it is answered.
- *
- * They had the branch each. A third scope kind would have had to be added to both, and a version
- * that reached only one of them would put a footer and a popover on the same page disagreeing
- * about what the cells mean.
+ * Which key the grid's scope wants — the footer legend and the phone's key popover are two renderings
+ * of one question, and this is where it is answered.
  */
-function useLayerScopeKey(): boolean {
-  return useProgrammerScope()?.kind === 'layer'
+function useScopeKey(): 'layer' | 'values' | 'ownership' {
+  const scope = useProgrammerScope()
+  if (scope?.kind === 'layer') return 'layer'
+  return isOwnScope(scope) ? 'values' : 'ownership'
 }
+
+const SCOPE_LEGENDS = { layer: LayerLegend, values: ValuesLegend, ownership: OwnershipLegend }
 
 function ScopedLegend({
   className,
@@ -566,7 +566,7 @@ function ScopedLegend({
   fixtureCount: number
   selectedCount: number
 }) {
-  const Legend = useLayerScopeKey() ? LayerLegend : OwnershipLegend
+  const Legend = SCOPE_LEGENDS[useScopeKey()]
   return (
     <Legend className={className} fixtureCount={fixtureCount} selectedCount={selectedCount} />
   )
@@ -609,13 +609,11 @@ function FilterPopover({ className, children }: { className?: string; children: 
  * the form the footer only reaches at `@[1100px]`. The swatches are the footer's own components,
  * so it is still styled by the real `ownershipCellClass`.
  *
- * It used to make the same scope swap `ScopedLegend` makes and draw a `LayerKey` under a focused
- * layer. It is not rendered in layer scope at all now (see the note at its call site), so the
- * ownership key is the only one it holds and the layer key was deleted with its last caller; the
- * footer's `LayerLegend` still says what a focused layer's rings mean wherever the footer is
- * drawn.
+ * Not rendered in layer scope (see the note at its call site), so it draws the key of *All* and
+ * *Yours* or the ownership one; the footer's `LayerLegend` says what a focused layer's rings mean.
  */
 function ScopedKeyPopover({ className }: { className?: string }) {
+  const values = useScopeKey() === 'values'
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -630,7 +628,7 @@ function ScopedKeyPopover({ className }: { className?: string }) {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-56 p-3">
-        <OwnershipKey />
+        {values ? <ValuesKey /> : <OwnershipKey />}
       </PopoverContent>
     </Popover>
   )

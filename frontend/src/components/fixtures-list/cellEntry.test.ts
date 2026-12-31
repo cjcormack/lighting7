@@ -57,7 +57,7 @@ describe('orderedSelectedCells', () => {
 describe('cellKeyboardPermission', () => {
   it('offers both keys in Local and on the plain lists', () => {
     expect(cellKeyboardPermission(null, false)).toEqual({ entry: true, clear: true })
-    expect(cellKeyboardPermission({ kind: 'local' }, false)).toEqual({ entry: true, clear: true })
+    expect(cellKeyboardPermission({ kind: 'all' }, false)).toEqual({ entry: true, clear: true })
   })
 
   it('refuses both in Output — a read of the cook', () => {
@@ -141,10 +141,13 @@ describe('marqueeOwnsKeyTarget', () => {
  * permission above rather than restating it, so a title can never promise a refused gesture.
  */
 describe('cellActionCopy', () => {
-  it('names Local as the destination in Local, and for the (unreachable) no-scope default', () => {
-    expect(cellActionCopy({ kind: 'local' }, false, 3).setTitle).toMatch(/3 selected cells in Local/)
+  it('names your own values as the destination in All and Yours, and Local on the plain lists', () => {
+    for (const kind of ['all', 'yours'] as const) {
+      expect(cellActionCopy({ kind }, false, 3).setTitle).toMatch(/3 selected cells as your own values/)
+      expect(cellActionCopy({ kind }, false, 3).clearTitle).toMatch(/your own values off the 3 selected cells/)
+    }
     expect(cellActionCopy(null, false, 1).setTitle).toMatch(/1 selected cell in Local/)
-    expect(cellActionCopy({ kind: 'local' }, false, 3).clearTitle).toMatch(/out of Local/)
+    expect(cellActionCopy(null, false, 3).clearTitle).toMatch(/out of Local/)
   })
 
   it('gives Output the read-only reason on both verbs', () => {
@@ -156,7 +159,7 @@ describe('cellActionCopy', () => {
   it('names the layer as the destination on a focused Look, and refuses only Clear there', () => {
     const copy = cellActionCopy({ kind: 'layer', layerId: 7 }, false, 2)
     expect(copy.setTitle).toMatch(/focused layer/)
-    expect(copy.clearTitle).toMatch(/switch to Local/)
+    expect(copy.clearTitle).toMatch(/switch to All/)
   })
 
   it("uses Spread's own palette wording on a focused palette layer", () => {

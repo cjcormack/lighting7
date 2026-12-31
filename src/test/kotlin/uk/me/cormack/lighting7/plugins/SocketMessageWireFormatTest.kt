@@ -17,6 +17,8 @@ import uk.me.cormack.lighting7.midi.ControlState
 import uk.me.cormack.lighting7.midi.LedState
 import uk.me.cormack.lighting7.midi.RingState
 import uk.me.cormack.lighting7.models.CueTargetDto
+import uk.me.cormack.lighting7.models.LayerSourceDto
+import uk.me.cormack.lighting7.models.LayerValueDto
 import uk.me.cormack.lighting7.models.RigOwner
 import uk.me.cormack.lighting7.midi.SoftTakeoverStateMachine
 import uk.me.cormack.lighting7.state.SelectionSource
@@ -730,6 +732,8 @@ class SocketMessageWireFormatTest {
                 ProgrammerEntryDto(
                     targetKey = "hex-1", attribute = "dimmer", value = "200",
                     owner = "web", touched = true, sourceGroup = null, owners = listOf("web"),
+                    layer = LayerValueDto(3, LayerSourceDto("LOOK", 7, "u7", "Warm Wash"), "120"),
+                    underCheck = ProgrammerUnderCheckDto(value = "140", owner = "web", touched = true),
                 ),
             ),
             channels = listOf(ProgrammerChannelDto(0, 7, 55u, "unpark", touched = false)),

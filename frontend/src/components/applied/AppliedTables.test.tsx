@@ -623,7 +623,7 @@ describe('the Stack table', () => {
 
   it('points the Values grid at a layer on ⏎ and switches to Values', () => {
     drawRoute('?table=stack')
-    expect(screen.getByTestId('scope')).toHaveTextContent('local')
+    expect(screen.getByTestId('scope')).toHaveTextContent('all')
     fireEvent.click(rowOf('layer:11').querySelector('[data-first-column]')!)
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(screen.getByTestId('scope')).toHaveTextContent('layer:11')
@@ -640,7 +640,7 @@ describe('the Stack table', () => {
     expect(rowOf('layer:12').className).not.toContain('bg-teal-500/10')
   })
 
-  it('points it at Local from your values, and from Edit in grid on the bar', () => {
+  it('points it at Yours from your values, and from Edit in grid on the bar', () => {
     drawRoute('?table=stack')
     fireEvent.click(rowOf('layer:11').querySelector('[data-first-column]')!)
     fireEvent.click(screen.getByRole('button', { name: 'Edit in grid' }))
@@ -650,7 +650,7 @@ describe('the Stack table', () => {
     drawRoute('?table=stack')
     fireEvent.click(rowOf('local').querySelector('[data-first-column]')!)
     fireEvent.keyDown(window, { key: 'Enter' })
-    expect(screen.getByTestId('scope')).toHaveTextContent('local')
+    expect(screen.getByTestId('scope')).toHaveTextContent('yours')
     expect(where()).toBe('/projects/1/programmer?table=values')
   })
 

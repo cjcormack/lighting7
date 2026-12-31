@@ -193,9 +193,9 @@ export function useMarqueeSpreadPlans({ columns, projectId, desk = false, scopeL
     editorContext.kind === 'cue' && cueStoreRaw?.readOnly
       ? 'This cue is read-only here — unlock the show to edit its values'
       : scope?.kind === 'output'
-      ? 'Output is a read of the cook — switch to Local to fan values onto these heads'
+      ? 'Output is a read of the cook — switch to All to fan values onto these heads'
       : focusedPalette != null
-        ? 'This layer applies a palette — switch to Local to fan values onto these heads'
+        ? 'This layer applies a palette — switch to All to fan values onto these heads'
         : null
 
   const intentColumns = useMemo(

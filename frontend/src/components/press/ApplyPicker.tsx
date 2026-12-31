@@ -689,7 +689,7 @@ function LookPad({
           data-picker-look={look.id}
           title={
             into.kind === 'look'
-              ? 'Looks don’t nest — focus Local to press one'
+              ? 'Looks don’t nest — switch to All to press one'
               : into.kind === 'cue'
                 ? `Click to put “${look.name}” on in ${into.cueLabel} as a layer, or take it off · hold or right-click for more`
                 : `Click to put “${look.name}” on as a layer that tracks it · ⌥click to set its values · hold or right-click for more`

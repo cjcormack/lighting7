@@ -46,7 +46,7 @@ const heads = (...keys: string[]): WriteTarget[] => keys.map((key) => ({ key, at
 beforeEach(() => {
   aim.calls = []
   current.id = 7
-  scope.value = { kind: 'local' }
+  scope.value = { kind: 'all' }
 })
 afterEach(cleanup)
 
@@ -98,8 +98,8 @@ describe('PositionAimTool', () => {
 
   it.each([
     ['another project', () => { current.id = 3 }, 'Aim writes the live show, and this project is not on the rig'],
-    ['a focused layer', () => { scope.value = { kind: 'layer', layerId: 4 } }, 'Aim writes Local — switch to Local to aim these heads'],
-    ['Output', () => { scope.value = { kind: 'output' } }, 'Output is a read of the cook — switch to Local to aim these heads'],
+    ['a focused layer', () => { scope.value = { kind: 'layer', layerId: 4 } }, 'Aim writes your own values — switch to All to aim these heads'],
+    ['Output', () => { scope.value = { kind: 'output' } }, 'Output is a read of the cook — switch to All to aim these heads'],
   ])('is refused, with the reason, on %s', (_name, arrange, reason) => {
     arrange()
     render(<PositionAimTool projectId={7} targets={heads('spot-1')} />)

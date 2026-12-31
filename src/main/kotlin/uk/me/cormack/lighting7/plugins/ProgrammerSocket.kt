@@ -22,6 +22,7 @@ import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.ExtendedColour
 import uk.me.cormack.lighting7.models.LayerSourceDto
 import uk.me.cormack.lighting7.models.LayerSourceKind
+import uk.me.cormack.lighting7.models.LayerValueDto
 import uk.me.cormack.lighting7.models.LookLayerTargetedException
 import uk.me.cormack.lighting7.models.lookLayerTargetedMessage
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
@@ -41,6 +42,7 @@ import uk.me.cormack.lighting7.fx.AttributeChannelWriter
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.fx.AppliedSource
 import uk.me.cormack.lighting7.fx.ProgrammerLayer
+import uk.me.cormack.lighting7.fx.contributing
 import uk.me.cormack.lighting7.fx.speedMasterUuidOrNull
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoLook
@@ -322,6 +324,23 @@ data class ProgrammerEntryDto(
     /** Every owner holding this property, most recent first. */
     val owners: List<String>,
     /** The palette [value] is resolved from, when the top slot holds a reference (palette-references plan D6). */
+    val reference: uk.me.cormack.lighting7.models.PaletteReferenceDto? = null,
+    /**
+     * What the layer stack gives this property, where it gives anything: the winning value itself while
+     * [owner] is `layers`, else the value the winning slot covers.
+     */
+    val layer: LayerValueDto? = null,
+    /** The operator's value a check holds the head over, which Record takes. Present only while [owner] is `check`. */
+    val underCheck: ProgrammerUnderCheckDto? = null,
+)
+
+/** An operator's slot under a check's, its fields as [ProgrammerEntryDto]'s. */
+@Serializable
+data class ProgrammerUnderCheckDto(
+    val value: String,
+    val owner: String,
+    val touched: Boolean,
+    val sourceGroup: String? = null,
     val reference: uk.me.cormack.lighting7.models.PaletteReferenceDto? = null,
 )
 
@@ -1602,10 +1621,28 @@ object ProgrammerHandler {
     fun lookLayerTargeted(where: String) =
         ProgrammerErrorOutMessage(lookLayerTargetedMessage(where), LookLayerTargetedException.CODE)
 
+    private fun referenceDto(
+        state: State,
+        value: uk.me.cormack.lighting7.fx.ProgrammerValue,
+    ): uk.me.cormack.lighting7.models.PaletteReferenceDto? {
+        val reference = value as? uk.me.cormack.lighting7.fx.ProgrammerValue.Reference ?: return null
+        val palette = state.show.paletteRegistry.snapshot(reference.paletteUuid)
+        return uk.me.cormack.lighting7.models.PaletteReferenceDto(
+            paletteId = palette?.paletteId ?: 0,
+            paletteUuid = reference.paletteUuid.toString(),
+            name = palette?.name ?: reference.paletteUuid.toString(),
+            unresolved = reference.unresolved ?: if (palette == null) "names no palette" else null,
+        )
+    }
+
     fun stateSnapshot(state: State): ProgrammerStateOutMessage {
         val store = state.show.programmerStore
+        val contributing = store.layers.contributing()
         val entries = store.entries().map { entry ->
             val top = entry.slots.first()
+            val underCheck = entry.slots.takeIf { top.owner == ProgrammerOwner.CHECK }
+                ?.firstOrNull { it.owner != ProgrammerOwner.CHECK }
+                ?.takeIf { it.owner != ProgrammerOwner.LAYERS }
             ProgrammerEntryDto(
                 targetKey = entry.fixtureKey,
                 attribute = entry.attribute,
@@ -1614,13 +1651,17 @@ object ProgrammerHandler {
                 touched = top.touched,
                 sourceGroup = top.sourceGroup,
                 owners = entry.slots.map { it.owner.id },
-                reference = (top.value as? uk.me.cormack.lighting7.fx.ProgrammerValue.Reference)?.let { reference ->
-                    val palette = state.show.paletteRegistry.snapshot(reference.paletteUuid)
-                    uk.me.cormack.lighting7.models.PaletteReferenceDto(
-                        paletteId = palette?.paletteId ?: 0,
-                        paletteUuid = reference.paletteUuid.toString(),
-                        name = palette?.name ?: reference.paletteUuid.toString(),
-                        unresolved = reference.unresolved ?: if (palette == null) "names no palette" else null,
+                reference = referenceDto(state, top.value),
+                layer = store.layerValueOf(entry, contributing)?.let { (layer, value) ->
+                    LayerValueDto(layer.layerId, layer.source.toDto(), value.serialize())
+                },
+                underCheck = underCheck?.let {
+                    ProgrammerUnderCheckDto(
+                        value = it.value.resolved.serialize(),
+                        owner = it.owner.id,
+                        touched = it.touched,
+                        sourceGroup = it.sourceGroup,
+                        reference = referenceDto(state, it.value),
                     )
                 },
             )

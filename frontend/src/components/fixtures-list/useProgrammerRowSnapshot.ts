@@ -3,15 +3,15 @@ import { lightingApi } from '../../api/lightingApi'
 import type { CellAttributeKey, RowCell } from './useRowValues'
 
 /**
- * The per-row programmer subscription mechanism, shared by `useRowOwnership` and the Local
- * scope's value hook: one subscription set per row (not per cell), keyed on a stable signature
+ * The per-row programmer subscription mechanism, shared by `useRowOwnership` and the
+ * *All* and *Yours* value hooks: one subscription set per row (not per cell), keyed on a stable signature
  * string so rebuilding the row list doesn't churn subscriptions, and a cached snapshot identity
  * so an unrelated programmer push never re-renders the row.
  *
  * The subscriptions are per `(target, property)` rather than whole-state, because
  * `provenanceState` is a *full* snapshot pushed on every layer event — a cue change would
  * otherwise wake every mounted row in the sheet. Blind is the one global both consumers care
- * about (it decides whether ownership stages a value, and whether Local's rows are showing one),
+ * about (it decides whether ownership stages a value, and whether *All* and *Yours* are showing one),
  * so the whole-state channel is watched for *just* that transition.
  *
  * An empty cell list means **off**: no subscriptions at all, and the frozen [emptySnapshot]

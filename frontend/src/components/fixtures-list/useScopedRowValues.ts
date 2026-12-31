@@ -2,17 +2,27 @@ import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 import { lightingApi } from '../../api/lightingApi'
 import { familyForCategory, parseAttributeMask } from '../../lib/attributeFamily'
 import { columnFamily, resolutionAttributeNames } from './columns'
-import { cellValueFromParts, isLocalEntry, stagedPartFor } from './scopedCellValue'
-import { parseProgrammerEntryValue, parseProgrammerValue } from '../../lib/programmerValue'
+import { cellValueFromParts, localEntry, stagedPartFor } from './scopedCellValue'
+import { parseProgrammerValue } from '../../lib/programmerValue'
+import { recordedEntry } from '../../api/programmerWsApi'
 import { useProgrammerScope } from '../programmer/ProgrammerScope'
 import { lookRowKey, useLookRowStore } from '../programmer/LookRowStore'
 import { useFocusedPaletteLayer } from '../programmer/FocusedPaletteLayer'
 import { useProgrammerRowSnapshot } from './useProgrammerRowSnapshot'
 import { useEditorContext } from '../programmer/EditorContext'
-import { useCueRowStore, type CueCellSource, type CueRowStoreValue } from '../cues/editor/CueRowStore'
+import { useCueRowStore, type CueRowStoreValue } from '../cues/editor/CueRowStore'
 import { useRowValues } from './useRowValues'
 import type { AttributeFamily } from '../../lib/attributeFamily'
-import type { CellState, CueCellStateSource, RowCellStates, StagedPart } from './scopedCellValue'
+import type {
+  CellCovers,
+  CellState,
+  CellStateSource,
+  CoveredLayer,
+  HeadValue,
+  HeadValueSource,
+  RowCellStates,
+  StagedPart,
+} from './scopedCellValue'
 import { referenceAcross } from './cellReference'
 import type { RowCell } from './useRowValues'
 import type { LookRowStoreValue } from '../programmer/LookRowStore'
@@ -22,9 +32,9 @@ import type { StagedValue } from './useRowOwnership'
 /**
  * One row's cells, read through whatever the programmer's grid is currently pointed at.
  *
- * Three sources, and all three hooks are called on **every** row unconditionally — the two that
- * are off are handed an empty cell list, which the existing "empty cells = off" contract turns
- * into no subscriptions and a frozen empty result. Three cheap no-ops per row beats one
+ * Every source's hook is called on **every** row unconditionally — those that are off are handed an
+ * empty cell list, which the existing "empty cells = off" contract turns into no subscriptions and a
+ * frozen empty result. Cheap no-ops per row beat one
  * polymorphic value-source interface: each scope stays independently testable, and there is no
  * per-row `deps` memo to get wrong and churn subscriptions with.
  *
@@ -56,20 +66,23 @@ export function useScopedRowValues(
   // which have no scope concept and must behave exactly as they did before this existed: live
   // values, editable cells, no em-dashes. Only an *explicit* Output scope is a read of the cook.
   const kind = scope?.kind
-  const localCells = kind === 'local' ? cells : EMPTY_CELLS
+  const allCells = kind === 'all' ? cells : EMPTY_CELLS
+  const yoursCells = kind === 'yours' ? cells : EMPTY_CELLS
   const layerCells = kind === 'layer' ? cells : EMPTY_CELLS
 
-  const local = useLocalRowValues(localCells)
+  const all = useProgrammerRowSnapshot(allCells, EMPTY_STATES, computeAllRowStates)
+  const yours = useProgrammerRowSnapshot(yoursCells, EMPTY_STATES, computeYoursRowStates)
   const layer = useLayerRowValues(layerCells, store)
   const template = usePaletteRowValues(layerCells, focusedPalette, live)
 
   return useMemo(() => {
     if (inCue) return cue
     if (kind === undefined) return EMPTY_STATES
-    if (kind === 'local') return local
+    if (kind === 'all') return all
+    if (kind === 'yours') return yours
     // A focused template layer is a **read**, and neither store answers for it: `LookRowStore`
     // engages only for a LOOK, so before this arm existed the layer scope fell through to no states
-    // at all — which the grid renders as live, editable cells writing straight to Local while the
+    // at all — which the grid renders as live, editable cells writing the operator's own values while the
     // band overhead says "One layer". `LayerRowNotices` had been claiming the opposite since it
     // shipped.
     if (kind === 'layer') return focusedPalette != null ? template : layer
@@ -82,7 +95,7 @@ export function useScopedRowValues(
       if (value) states[cell.col] = { value, editable: false }
     }
     return states
-  }, [inCue, cue, kind, cells, live, local, layer, template, focusedPalette])
+  }, [inCue, cue, kind, cells, live, all, yours, layer, template, focusedPalette])
 }
 
 const EMPTY_CELLS: readonly RowCell[] = []
@@ -92,37 +105,113 @@ const KEY_LIST_SEP = '\u0001'
 
 
 /**
- * What the **operator** set, and nothing else.
+ * One cell from what each of its heads holds: the value, and where it came from. The programmer's
+ * *All* and *Yours* and the cue editor's grid read through this, so a cell says the same in all three.
+ */
+function sourcedCellState(
+  cell: RowCell,
+  read: (targetKey: string, attribute: string) => HeadValue | undefined,
+  editable: boolean,
+): CellState {
+  const sources: { head: string; source: HeadValueSource }[] = []
+  const covered = new Map<string, CoveredLayer>()
+  const ownHeads = new Set<string>()
+  const parts = cell.resolutions.map((res, i) =>
+    stagedPartFor(res, cell.targetKeys[i], (targetKey, attribute) => {
+      const hit = read(targetKey, attribute)
+      const staged = hit && parseProgrammerValue(hit.value)
+      if (!staged) return undefined
+      sources.push({ head: targetKey, source: hit.source })
+      if (hit.source.kind === 'own') {
+        ownHeads.add(targetKey)
+        if (hit.source.covers) covered.set(lookRowKey(targetKey, attribute), hit.source.covers)
+      }
+      return staged
+    }),
+  )
+  const value = cellValueFromParts(cell.resolutions, parts)
+  const state: CellState = { value, editable }
+  if (value) state.source = cellSourceOf(sources, cell.targetKeys, coversAcross(cell, covered, ownHeads))
+  return state
+}
+
+/** The layers' values under a cell's own ones, over just the heads that cover one. */
+function coversAcross(
+  cell: RowCell,
+  covered: ReadonlyMap<string, CoveredLayer>,
+  ownHeads: ReadonlySet<string>,
+): CellCovers | undefined {
+  if (covered.size === 0) return undefined
+  const names = new Set([...covered.values()].map((c) => c.name))
+  const coveredHeads = new Set<string>()
+  const resolutions: RowCell['resolutions'] = []
+  const parts: StagedPart[] = []
+  cell.resolutions.forEach((res, i) => {
+    const part = stagedPartFor(res, cell.targetKeys[i], (targetKey, attribute) => {
+      const under = covered.get(lookRowKey(targetKey, attribute))
+      if (under) coveredHeads.add(targetKey)
+      return under ? (parseProgrammerValue(under.value) ?? undefined) : undefined
+    })
+    if (!part) return
+    resolutions.push(res)
+    parts.push(part)
+  })
+  return {
+    name: names.size === 1 ? [...names][0] : null,
+    value: resolutions.length > 0 ? cellValueFromParts(resolutions, parts) : undefined,
+    ...(coveredHeads.size < ownHeads.size ? { heads: { count: coveredHeads.size, of: ownHeads.size } } : {}),
+  }
+}
+
+/**
+ * What Record would take (*All*), or the operator's own values alone (*Yours*).
  *
  * Keyed by `(target, property)` and not by channel, so the subscription mechanics —
  * per-key subscriptions, a version counter in place of a numeric channel signature, the
  * blind-transition filter — are `useProgrammerRowSnapshot`'s, shared with `useRowOwnership`.
  *
- * The values themselves come from the programmer's own entries rather than from the wire. That is
- * not an optimisation — under blind the programmer is gated out of the merge, so the wire shows
- * what is *underneath* while the entries are still what the operator is editing and what Record
- * will take.
+ * The values come from the programmer's own entries rather than from the wire. That is not an
+ * optimisation — under blind the programmer is gated out of the merge, so the wire shows what is
+ * *underneath* while the entries are still what the operator is editing and what Record will take.
  */
-function useLocalRowValues(cells: readonly RowCell[]): RowCellStates {
-  return useProgrammerRowSnapshot(cells, EMPTY_STATES, computeLocalRowStates)
+const computeAllRowStates = (cells: readonly RowCell[]) => programmerRowStates(cells, readAll)
+const computeYoursRowStates = (cells: readonly RowCell[]) => programmerRowStates(cells, readYours)
+
+function programmerRowStates(
+  cells: readonly RowCell[],
+  read: (targetKey: string, attribute: string) => HeadValue | undefined,
+): RowCellStates {
+  const states: RowCellStates = {}
+  // Every cell is editable, set or not — an em-dash is where you *start* a value.
+  for (const cell of cells) states[cell.col] = sourcedCellState(cell, read, true)
+  return states
 }
 
-function computeLocalRowStates(cells: readonly RowCell[]): RowCellStates {
-  const lookup = (targetKey: string, attribute: string): StagedValue | undefined => {
-    const state = lightingApi.programmer.getKeyState(targetKey, attribute)
-    if (!isLocalEntry(state)) return undefined
-    return parseProgrammerEntryValue(state.entry!) ?? undefined
+function readYours(targetKey: string, attribute: string): HeadValue | undefined {
+  const entry = localEntry(lightingApi.programmer.getKeyState(targetKey, attribute))
+  if (!entry) return undefined
+  const { value, layer, reference, sourceGroup } = entry
+  return {
+    value,
+    source: {
+      kind: 'own',
+      targetType: sourceGroup != null ? 'group' : 'fixture',
+      targetKey: sourceGroup ?? targetKey,
+      covers: layer && { layerId: layer.layerId, name: layer.layerSource.name, value: layer.value },
+      reference,
+    },
   }
+}
 
-  const states: RowCellStates = {}
-  for (const cell of cells) {
-    const parts = cell.resolutions.map((res, i) =>
-      stagedPartFor(res, cell.targetKeys[i], lookup),
-    )
-    // Every cell is editable in Local, set or not — an em-dash is where you *start* a value.
-    states[cell.col] = { value: cellValueFromParts(cell.resolutions, parts), editable: true }
+function readAll(targetKey: string, attribute: string): HeadValue | undefined {
+  const own = readYours(targetKey, attribute)
+  if (own) return own
+  const entry = recordedEntry(lightingApi.programmer.getKeyState(targetKey, attribute).entry)
+  if (entry?.layer) {
+    const { layerId, layerSource, value } = entry.layer
+    return { value, source: { kind: 'layer', layerId, name: layerSource.name } }
   }
-  return states
+  return entry?.owner === 'layers' ? { value: entry.value, source: { kind: 'layer', layerId: null, name: null } } : undefined
 }
 
 /**
@@ -232,7 +321,7 @@ function useLayerRowValues(
  *   `layerCellClass` then rings, and `FixturesTable` marks with the wave and the division.
  *
  * Neither is editable. The edit goes through the template, and until this arm existed a template
- * layer's cells silently took one and wrote it to Local.
+ * layer's cells silently took one and wrote it as the operator's own.
  *
  * Pure — no subscription of its own. `live` is the row's existing channel read, already the reason
  * this row re-renders.
@@ -301,7 +390,7 @@ function cellFamily(cell: RowCell): AttributeFamily {
 
 /**
  * One cue's composed cells, read through its `CueRowStore`: the draft over the cook, each cell's
- * value with where it came from — an own row (blue), or the Look that won it (teal).
+ * value with where it came from — an own row, or the layer that won it.
  *
  * Subscribed to the draft **whole** rather than per key: a group own row's edit reaches every
  * member's row, and a cue grid is tens of rows, not the rig's hundreds. Committed state — the cue
@@ -333,19 +422,11 @@ function useCueRowValues(
     if (cells.length === 0 || !store) return EMPTY_STATES
     const states: RowCellStates = {}
     for (const cell of cells) {
-      const sources: { head: string; source: CueCellSource }[] = []
-      const lookup = (targetKey: string, attribute: string): StagedValue | undefined => {
-        const hit = store.lookup(targetKey, attribute, group)
-        if (!hit) return undefined
-        const staged = parseProgrammerValue(hit.value)
-        if (staged) sources.push({ head: targetKey, source: hit.source })
-        return staged ?? undefined
-      }
-      const parts = cell.resolutions.map((res, i) => stagedPartFor(res, cell.targetKeys[i], lookup))
-      const value = cellValueFromParts(cell.resolutions, parts)
-      const state: CellState = { value, editable: !store.readOnly && !readOnly }
-      if (value) state.source = cueSourceOf(sources, cell.targetKeys)
-      states[cell.col] = state
+      states[cell.col] = sourcedCellState(
+        cell,
+        (targetKey, attribute) => store.lookup(targetKey, attribute, group),
+        !store.readOnly && !readOnly,
+      )
     }
     return states
   }, [cells, store, group, readOnly, draftVersion])
@@ -355,30 +436,36 @@ function useCueRowValues(
  * One cell's source from its parts': own, own rows that are palette references (some or all of the
  * cell's heads, D18, D20), one Look, or mixed.
  */
-export function cueSourceOf(
-  perHead: readonly { head: string; source: CueCellSource }[],
+export function cellSourceOf(
+  perHead: readonly { head: string; source: HeadValueSource }[],
   cellHeads: readonly string[],
-): CueCellStateSource {
+  covers?: CellCovers,
+): CellStateSource {
   const sources = perHead.map((p) => p.source)
   const first = sources[0]
+  const under = covers ? { covers } : {}
   if (first == null) return { kind: 'mixed' }
+  const reference = referenceAcross(
+    perHead.map(({ head, source }) => ({ head, reference: source.kind === 'own' ? source.reference : undefined })),
+    cellHeads,
+  )
   if (sources.every((s) => s.kind === 'own')) {
-    const overrides = sources.find((s) => s.kind === 'own' && s.overrides != null)
+    const overGroups = new Set(sources.flatMap((s) => (s.kind === 'own' && s.overGroup != null ? [s.overGroup] : [])))
     const groupName = first.kind === 'own' && first.targetType === 'group' ? first.targetKey : undefined
     const own = {
-      overrides: overrides?.kind === 'own' ? overrides.overrides : undefined,
+      ...under,
       group: sources.every((s) => s.kind === 'own' && s.targetType === 'group' && s.targetKey === groupName) ? groupName : undefined,
     }
-    const reference = referenceAcross(
-      perHead.map(({ head, source }) => ({ head, reference: source.kind === 'own' ? source.reference : undefined })),
-      cellHeads,
-    )
     if (reference) return { kind: 'reference', reference, ...own }
-    return { kind: 'own', ...own }
+    return { kind: 'own', ...own, ...(overGroups.size > 0 ? { overGroup: overGroups.size === 1 ? [...overGroups][0] : null } : {}) }
   }
   if (first.kind === 'layer' && sources.every((s) => s.kind === 'layer' && s.layerId === first.layerId)) {
     return { kind: 'layer', name: first.name }
   }
-  return { kind: 'mixed' }
+  return {
+    kind: 'mixed',
+    ...under,
+    ...(reference ? { reference } : {}),
+    ...(sources.every((s) => s.kind === 'layer') ? { layersOnly: true as const } : {}),
+  }
 }
-

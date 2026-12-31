@@ -41,8 +41,10 @@ import { lightingApi } from '../../api/lightingApi'
 import {
   applyStagedValue,
   cellTitle,
-  cueSourceCellClass,
-  cueSourceTitle,
+  cellSourceClass,
+  cellSourceTitle,
+  coversOf,
+  coversSentence,
   layerCellClass,
   lookLayerCellClass,
   ownershipCellClass,
@@ -50,7 +52,8 @@ import {
   referenceCellClass,
   referenceTitle,
 } from './ownership'
-import { LookLayerPill, ReferencePill } from './CellMarkPill'
+import { CoveredCorner, CoveredPill, LookLayerPill, ReferencePill } from './CellMarkPill'
+import { CoveredValueContext } from '../editor/coveredValue'
 import { usePaletteNameByUuid } from '../fixtureSheet/fxLabels'
 import { useReusedById } from '@/hooks/useReused'
 import { cellSelectionClass } from '../sheet/cellSelection'
@@ -93,13 +96,18 @@ export interface FixturesTableProps {
   onBeginCellEdit: (row: Row, col: ColumnKey, event?: CellClickEvent) => void
   onCellCommit: (row: Row, col: ColumnKey, commit: CellCommit) => void
   /**
+   * *Back to the Look* in a cell's editor: take off the own values that cover a layer's, over the
+   * selection where the cell is in it. Absent on a list whose cells never say what they cover.
+   */
+  onBackToLook?: (row: Row, col: ColumnKey) => void
+  /**
    * What a commit from this row's cell in this column lands on (multi-head fixtures expand per
    * element) — the count, the skipped heads and their resolutions — for the editor's label line
    * and read-out. See `CellBatch`.
    */
   batchFor: (row: Row, col: ColumnKey) => CellBatch
   /**
-   * Where an edit lands, for the editors' label line: *Local*, or the focused Look's name in layer
+   * Where an edit lands, for the editors' label line: *Yours*, or the focused Look's name in layer
    * scope. The container reads the scope and the Look store once and hands the word down, so no
    * row subscribes to either for it.
    */
@@ -234,6 +242,7 @@ export function FixturesTable({
   onToggleExpand,
   onBeginCellEdit,
   onCellCommit,
+  onBackToLook,
   batchFor,
   scopeLabel,
   projectId,
@@ -264,7 +273,7 @@ export function FixturesTable({
   const deskConnected = useIsDeskConnected()
   // What an effect could be held back on, for the corner dot (D19) — one subscription, every row.
   const heldBackReach = useHeldBackReach(showOwnership)
-  // The FX lens (tables-colours plan D3): on the programmer, where ownership is drawn — Local and
+  // The FX lens (tables-colours plan D3): on the programmer, where ownership is drawn — its value scopes and
   // Output, not a focused layer, which marks its own effect palette's cells. The FX table's
   // selection store is what says this is the programmer.
   const lensScope = useProgrammerScope()
@@ -361,6 +370,7 @@ export function FixturesTable({
   const onToggle = useStableCallback(onToggleExpand)
   const onCellPress = useStableCallback(onBeginCellEdit)
   const onCommit = useStableCallback(onCellCommit)
+  const onBack = useStableCallback(onBackToLook)
   const batchOf = useStableCallback(batchFor) as typeof batchFor
   const selection = useMemo<TableSelectionView>(
     () => ({ isCellSelected: cellSelection.isSelected, cells: cellSelection.cells, batchFor }),
@@ -533,6 +543,7 @@ export function FixturesTable({
                     onToggleExpand={onToggle}
                     onBeginCellEdit={onCellPress}
                     onCellCommit={onCommit}
+                    onBackToLook={onBackToLook ? onBack : undefined}
                     batchFor={batchOf}
                     scopeLabel={scopeLabel}
                     projectId={projectId}
@@ -637,9 +648,10 @@ interface RowViewProps {
   onToggleExpand: (row: GroupRow | FixtureRow, options?: { level?: boolean }) => void
   onBeginCellEdit: (row: Row, col: ColumnKey, event?: CellClickEvent) => void
   onCellCommit: (row: Row, col: ColumnKey, commit: CellCommit) => void
+  onBackToLook?: (row: Row, col: ColumnKey) => void
   batchFor: (row: Row, col: ColumnKey) => CellBatch
   /**
-   * Where an edit lands, for the editors' label line: *Local*, or the focused Look's name in layer
+   * Where an edit lands, for the editors' label line: *Yours*, or the focused Look's name in layer
    * scope. Read once by the table — the scope and the Look store — and passed down rather than read
    * per row, like `deskConnected`.
    */
@@ -745,6 +757,7 @@ const RowView = React.memo(function RowView({
   onToggleExpand,
   onBeginCellEdit,
   onCellCommit,
+  onBackToLook,
   batchFor,
   scopeLabel,
   projectId,
@@ -1006,13 +1019,18 @@ const RowView = React.memo(function RowView({
         }
         const owned = ownership[col]
         const layer = owned?.layer
-        // A reference's mark (palette-references plan D18): the operator's own entry or a cue's row in
-        // Output and Local, a focused Look's stored row in layer scope; the cue editor's comes on its
-        // source. A Look layer's own pill (D19) stands only where no reference does.
-        const reference = owned?.reference ?? state?.reference
-        const cueReference = state?.source?.kind === 'reference' ? state.source.reference : undefined
-        const pillReference = reference ?? cueReference
-        const lookLayer = !pillReference && layer != null && !layer.mixed && layer.source?.kind === 'LOOK' ? layer : undefined
+        // All, Yours and the cue editor say where each value came from, and that mark stands in for the
+        // programmer's or a cue's ring; a park and an effect still show over it.
+        const source = state?.source
+        const covers = coversOf(source)
+        const ringed = source == null || owned?.source === 'parked' || owned?.source === 'fx' ? owned : undefined
+        // A reference's mark (palette-references plan D18): the winning entry's or cue row's in Output, a
+        // focused Look's stored row in layer scope; elsewhere it comes on the source. A Look layer's own
+        // pill (D19) stands only where no reference does.
+        const reference = source == null ? (owned?.reference ?? state?.reference) : undefined
+        const sourceReference = source?.kind === 'reference' || source?.kind === 'mixed' ? source.reference : undefined
+        const pillReference = reference ?? sourceReference
+        const lookLayer = source == null && !pillReference && layer != null && !layer.mixed && layer.source?.kind === 'LOOK' ? layer : undefined
         const headName = isGroup ? undefined : qualifiedName
         // **Held back** (fixture-fx-sheets plan D19): an effect runs under this cell's value and
         // the programmer's entry is what stops it painting — `lib/heldBack.ts`'s rule, the sheet's
@@ -1024,6 +1042,16 @@ const RowView = React.memo(function RowView({
         // Layered OVER whatever ownership produced, as a fill rather than a seventh ring colour —
         // see `cellSelection.ts`.
         const selectedCell = selection?.isCellSelected(row.id, col) ?? false
+        const valueTitle = cellSourceTitle(source, { value: state?.value, head: headName, own: inCue ? 'Own' : 'Yours' })
+        // A park or an FX shows its ring over the source's mark, so the hover names both.
+        const sourceTitle = valueTitle && ringed ? `${valueTitle} ${ownershipTitle(ringed)}` : valueTitle
+        const covered = coversSentence(source)
+        // In a cue a head can draw its group's own row, which only the group's row can take away; and that
+        // row goes whole, so it goes back to the Look only where the Look sets every head of it.
+        const ownsHere =
+          !inCue ||
+          (row.kind === 'group' ? covers?.heads == null : source?.kind === 'mixed' || (source?.kind !== 'layer' && source?.group == null))
+        const takesEdit = !cellsInert && state?.editable !== false
         return (
           <div
             key={col}
@@ -1057,9 +1085,9 @@ const RowView = React.memo(function RowView({
               // and the corner is otherwise empty. Containing it would mean a scope-dependent
               // gutter, which is a design decision rather than a rounding fix.
               'relative h-full min-w-0 py-0.5 pr-[18px]',
-              ownershipCellClass(owned),
+              ownershipCellClass(ringed),
               layerCellClass(scope?.kind === 'layer' ? state : undefined),
-              cueSourceCellClass(state?.source),
+              cellSourceClass(source),
               referenceCellClass(reference),
               lookLayerCellClass(lookLayer),
               cellSelectionClass(selectedCell, true, selectionDimmed),
@@ -1079,8 +1107,8 @@ const RowView = React.memo(function RowView({
               cellsInert && state?.editable !== false
                 ? DESK_OFFLINE_LABEL
                 : heldBack
-                  ? `${ownershipTitle(owned) ?? 'Programmer'} · holds an FX back — open the cell for its stack`
-                  : (cueSourceTitle(state?.source, headName) ??
+                  ? `${sourceTitle ?? ownershipTitle(owned) ?? 'Programmer'} · holds an FX back — open the cell for its stack`
+                  : (sourceTitle ??
                     (state?.reference != null && scope?.kind === 'layer'
                       ? referenceTitle('This Look', state.reference, state.reference.name, headName)
                       : cellTitle(
@@ -1097,7 +1125,8 @@ const RowView = React.memo(function RowView({
                 *opposite* corner, so the two icons stayed readable together); that retired with the
                 grammar in session 4. Where one Look layer won the whole cell its pill names it
                 instead (D19); the glyph stays for a cell several layers share. */}
-            {layer && !lookLayer && !pillReference && (
+            {covers && <CoveredCorner />}
+            {layer && !lookLayer && !pillReference && (source == null || source.kind === 'mixed') && (
               <Layers
                 className={`pointer-events-none absolute bottom-0.5 right-1 size-2.5 ${
                   layer.mixed ? 'text-muted-foreground/50' : 'text-muted-foreground'
@@ -1121,63 +1150,74 @@ const RowView = React.memo(function RowView({
                 reference (a palette pressed from its own editor) never remounts the editor. */}
             <div className="flex h-full min-w-0 items-center gap-1">
               <div className="h-full min-w-0 flex-1">
-                <AttributeCell
-                  cell={cell}
-                  label={columnLabel(col)}
-                  // The staged overlay is applied to whatever the scope resolved, not only to the live
-                  // read: in Output — where `state.value` is always set — short-circuiting past
-                  // `applyStagedValue` dropped the optimistic feedback for a write still in flight, and
-                  // that cell then sat on its old value until the wire caught up. In layer scope
-                  // ownership is switched off, so `owned` is undefined there and this is a no-op.
-                  value={applyStagedValue(
-                    state?.value ?? live,
-                    owned?.staged,
-                    cell.resolutions,
-                  )}
-                  // Not `state == null`: a divider or a scope with no opinion is not the same as a
-                  // scope that has one and says "nothing here".
-                  placeholder={state !== undefined && state.value === undefined}
-                  batch={batchFor(row, col)}
-                  scopeLabel={scopeLabel}
-                  projectId={projectId}
-                  onSpread={onSpread}
-                  // Belt and braces with the wrapper's `pointer-events-none` below: that stops the
-                  // mouse, this stops the keyboard. The trigger is tabbable, so Tab-then-Enter would
-                  // otherwise walk straight past the guard and open an editor whose commit is dropped.
-                  // It also stops the trigger's own `onClick` — which on this grid is the selection —
-                  // so a read-only cell cannot be selected by keyboard either.
-                  //
-                  // **Both reasons a cell takes no edit, not just the offline one.** `editable: false`
-                  // is the *scope's* statement — Output is a read of the cook, and a focused template
-                  // layer is a read of a template — and it reached only the pointer. A commit through
-                  // the keyboard hole did not get dropped: `useCellWriters` has no scope arm for either
-                  // (a template layer mints no `lookLayer` context), so it landed in Local, on a grid
-                  // drawing itself as read-only.
-                  disabled={cellsInert || state?.editable === false}
-                  autoOpen={autoOpenCol === col}
-                  autoClose={autoCloseCol === col}
-                  anchorAtButton={autoOpenCol === col && autoOpenAtButton}
-                  keyboardSeed={autoOpenCol === col ? autoOpenSeed : null}
-                  selectionEmpty={selection == null}
-                  // A **single** click on a value cell selects it; a **double** click opens its
-                  // editor — which is also opened by the selection bar's Set, by ⏎ and by typing. So
-                  // the drag, the click and the keys all say *what* to edit and one gesture says
-                  // *edit it*. Constant on this grid since every list it serves selects cells; the
-                  // flag stays on the cells themselves for `CueValueGrid`, which has no selection and
-                  // must keep click-to-open or lose every way in. See `CellClickBehaviour`.
-                  clickSelects
-                  editorAnchorRef={editorAnchorRef}
-                  onBeginEdit={(event) => onBeginCellEdit(row, col, event)}
-                  onCommit={(commit) => onCellCommit(row, col, commit)}
-                  // The source chip on the editor's label line (D19) wherever ownership is drawn — Local
-                  // scope on the programmer; Output's cells take no edit, and a focused Look layer's
-                  // draft has no stack (§8).
-                  sourceKeys={owned != null ? cell.keys : undefined}
-                  controlsTakenBy={controlsTakenBy}
-                />
+                <CoveredValueContext.Provider
+                  value={
+                    covered
+                      ? { sentence: covered, onBack: takesEdit && onBackToLook && ownsHere ? () => onBackToLook(row, col) : null }
+                      : null
+                  }
+                >
+                  <AttributeCell
+                    cell={cell}
+                    label={columnLabel(col)}
+                    // The staged overlay is applied to whatever the scope resolved, not only to the live
+                    // read: in Output — where `state.value` is always set — short-circuiting past
+                    // `applyStagedValue` dropped the optimistic feedback for a write still in flight, and
+                    // that cell then sat on its old value until the wire caught up. In layer scope
+                    // ownership is switched off, so `owned` is undefined there and this is a no-op.
+                    // A cell that says its source already reads the entries, so it takes no overlay.
+                    value={
+                      source != null && state?.value != null
+                        ? state.value
+                        : applyStagedValue(state?.value ?? live, owned?.staged, cell.resolutions)
+                    }
+                    // Not `state == null`: a divider or a scope with no opinion is not the same as a
+                    // scope that has one and says "nothing here".
+                    placeholder={state !== undefined && state.value === undefined}
+                    batch={batchFor(row, col)}
+                    scopeLabel={scopeLabel}
+                    projectId={projectId}
+                    onSpread={onSpread}
+                    // Belt and braces with the wrapper's `pointer-events-none` below: that stops the
+                    // mouse, this stops the keyboard. The trigger is tabbable, so Tab-then-Enter would
+                    // otherwise walk straight past the guard and open an editor whose commit is dropped.
+                    // It also stops the trigger's own `onClick` — which on this grid is the selection —
+                    // so a read-only cell cannot be selected by keyboard either.
+                    //
+                    // **Both reasons a cell takes no edit, not just the offline one.** `editable: false`
+                    // is the *scope's* statement — Output is a read of the cook, and a focused template
+                    // layer is a read of a template — and it reached only the pointer. A commit through
+                    // the keyboard hole did not get dropped: `useCellWriters` has no scope arm for either
+                    // (a template layer mints no `lookLayer` context), so it landed in the operator's own values, on a grid
+                    // drawing itself as read-only.
+                    disabled={cellsInert || state?.editable === false}
+                    autoOpen={autoOpenCol === col}
+                    autoClose={autoCloseCol === col}
+                    anchorAtButton={autoOpenCol === col && autoOpenAtButton}
+                    keyboardSeed={autoOpenCol === col ? autoOpenSeed : null}
+                    selectionEmpty={selection == null}
+                    // A **single** click on a value cell selects it; a **double** click opens its
+                    // editor — which is also opened by the selection bar's Set, by ⏎ and by typing. So
+                    // the drag, the click and the keys all say *what* to edit and one gesture says
+                    // *edit it*. Constant on this grid since every list it serves selects cells; the
+                    // flag stays on the cells themselves for `CueValueGrid`, which has no selection and
+                    // must keep click-to-open or lose every way in. See `CellClickBehaviour`.
+                    clickSelects
+                    editorAnchorRef={editorAnchorRef}
+                    onBeginEdit={(event) => onBeginCellEdit(row, col, event)}
+                    onCommit={(commit) => onCellCommit(row, col, commit)}
+                    // The source chip on the editor's label line (D19) wherever ownership is drawn — All and
+                    // Yours on the programmer; Output's cells take no edit, and a focused Look layer's
+                    // draft has no stack (§8).
+                    sourceKeys={owned != null ? cell.keys : undefined}
+                    controlsTakenBy={controlsTakenBy}
+                  />
+                </CoveredValueContext.Provider>
               </div>
               {pillReference != null && <ReferencePill reference={pillReference} nameOf={paletteName} />}
               {lookLayer?.name != null && <LookLayerPill name={lookLayer.name} />}
+              {source?.kind === 'layer' && source.name != null && <LookLayerPill name={source.name} />}
+              {covers && !pillReference && <CoveredPill covers={covers} />}
             </div>
             {scope?.kind === 'output' && <OwnerJumpOverlay owned={owned} />}
             {/* The FX lens (tables-colours plan D3): the effects painting this cell as a chip in
@@ -1247,10 +1287,10 @@ function OwnerJumpOverlay({ owned }: { owned?: CellOwnership }) {
   const actions = useProgrammerScopeActions()
   const layer = owned?.layer
   const layerId = layer && !layer.mixed ? layer.layerId : undefined
-  const toLocal = layerId == null && owned?.source === 'programmer'
-  if (!actions || (layerId == null && !toLocal)) return null
+  const toYours = layerId == null && owned?.source === 'programmer'
+  if (!actions || (layerId == null && !toYours)) return null
 
-  const label = toLocal
+  const label = toYours
     ? 'Show your own values'
     : `Show the look layer that set this${layer?.name ? ` — ${layer.name}` : ''}`
 
@@ -1262,7 +1302,7 @@ function OwnerJumpOverlay({ owned }: { owned?: CellOwnership }) {
       className="pointer-events-auto absolute inset-0 cursor-zoom-in rounded-sm focus-visible:ring-1 focus-visible:ring-ring"
       onClick={() => {
         if (layerId != null && actions.focusLayer(layerId)) return
-        if (toLocal) actions.setScope({ kind: 'local' })
+        if (toYours) actions.setScope({ kind: 'yours' })
       }}
     />
   )
@@ -1309,7 +1349,7 @@ function AttributeCell({
   placeholder?: boolean
   /** What a commit lands on — see `CellBatch`. */
   batch: CellBatch
-  /** *Local*, or the focused Look's name — see `FixturesTableProps`. */
+  /** *Yours*, or the focused Look's name — see `FixturesTableProps`. */
   scopeLabel: string
   /**
    * The project the rows belong to: the popup's Palettes band and *Save as palette…* on the colour,

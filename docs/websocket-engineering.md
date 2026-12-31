@@ -1368,7 +1368,11 @@ Without the `layersFlow` subscription, a mutation that moved no value pushed no 
 either, and other tabs kept a stale layer list indefinitely.
 
 `ProgrammerEntryDto` carries `targetKey`, `attribute`, `value` (the canonical literal), `owner`,
-`touched`, `sourceGroup?` and `owners` (every owner holding the attribute, most recent first).
+`touched`, `sourceGroup?`, `owners` (every owner holding the attribute, most recent first), `underCheck?`
+`{value, owner, touched, sourceGroup?, reference?}` (while `owner` is `check`, the operator's value it holds
+the head over, which is what Record takes) and `layer?` `{layerId, layerSource, value}`: what the layer stack gives the property, absent where it gives
+nothing. While `owner` is `layers` that is the winning value itself; under any other owner it is the value
+the entry covers, and what the property goes back to when the entry is cleared.
 `ProvenanceEntryDto` carries `targetKey`, `attribute`, `source`
 (`PARKED`|`PROGRAMMER`|`FX`|`CUE`), `cueId?`, `cueStackId?`, `fxId?`, `layerId?` and
 `layerSource?` — the last two so the desk can answer "why is this fixture this colour?" by naming

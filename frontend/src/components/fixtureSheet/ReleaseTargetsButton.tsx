@@ -16,7 +16,7 @@ export interface ReleaseCellsArm {
   count: number
   /** The heads the whole-heads arm releases: a group row is every member, shown or not. */
   heads: number
-  /** Take them out of Local — the grid's ⌫. */
+  /** Take your own values off them — the grid's ⌫. */
   onRelease: () => void
   /** Why the scope refuses it (Output, a layer), or null where it acts. */
   refused: string | null
@@ -34,7 +34,7 @@ export interface ReleaseCellsArm {
  *
  * **Given [cells] it is the programmer's split button** (programmer-toolbar plan D7): the face
  * releases the cells when there are any, else the whole heads, and the menu has both arms — *These
- * n cells* (⌫: their values leave Local) and *The whole n heads* (every value and Local FX on them).
+ * n cells* (⌫: your own values come off them) and *The whole n heads* (every value and Local FX on them).
  * The count moves off the face there: the heads chip beside it says it.
  */
 export function ReleaseTargetsButton({
@@ -94,7 +94,7 @@ export function ReleaseTargetsButton({
         aria-label={onCells ? `Release the ${cellWord}` : `Release the ${heads}`}
         title={
           onCells
-            ? (cells.refused ?? `Take the ${cellWord} out of Local, with any FX busked on them (Backspace)`)
+            ? (cells.refused ?? `Take your own values off the ${cellWord}, with any FX busked on them (Backspace)`)
             : headsTitle
         }
         onClick={onCells ? cells.onRelease : () => void release()}
@@ -124,7 +124,7 @@ export function ReleaseTargetsButton({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-xs font-medium">{cells.count > 0 ? `These ${cellWord}` : 'These cells'}</span>
             <span className="text-[10.5px] text-muted-foreground">
-              {cells.count === 0 ? 'Pick cells first' : (cells.refused ?? 'Their values leave Local')}
+              {cells.count === 0 ? 'Pick cells first' : (cells.refused ?? 'Your values on them')}
             </span>
           </span>
           {!cellsRefused && <kbd className={KBD_CLASS}>⌫</kbd>}

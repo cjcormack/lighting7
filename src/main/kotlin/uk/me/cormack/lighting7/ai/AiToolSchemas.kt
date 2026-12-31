@@ -695,7 +695,7 @@ internal val getCurrentStateTool = ToolDef(
             "`cue_run` says what each running stack's next GO will fire, by entry and by cue, and how far a running fade is: " +
             "`fadeElapsedMs` of `transitionDurationMs`, which is the live cue's own `fadeDurationMs` unless its transition lanes make it longer or shorter; " +
             "`cue_holds` lists every live cue and what holds it — a stack's entry, or a loose hold (apply_cue, a pad); " +
-            "`programmer` is the manual overlay this surface writes through set_programmer, apply_palette, apply_look, aim_fixtures and move_scenery, clears with clear_programmer and takes off stage with set_blind (`blind`; its `scenery` lists the elements held, its `tempos` the speed masters held at a tempo of their own); " +
+            "`programmer` is the manual overlay this surface writes through set_programmer, apply_palette, apply_look, aim_fixtures and move_scenery, clears with clear_programmer and takes off stage with set_blind (`blind`; an entry's `covers` names the Look or palette its own value sits over and the value underneath, which clear_programmer on that target brings back; its `scenery` lists the elements held, its `tempos` the speed masters held at a tempo of their own); " +
             "`selection` is the desk's shared selection (what a selection-relative surface control acts on), " +
             "reported for context — the tools on this surface take explicit targets; " +
             "`windows` lists the browser windows signed in to the desk, which is how a `selection.source` " +

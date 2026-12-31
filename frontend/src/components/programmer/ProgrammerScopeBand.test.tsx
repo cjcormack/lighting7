@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProgrammerLayer } from '@/api/programmerWsApi'
 import type { ProgrammerScope } from './ProgrammerScope'
@@ -7,7 +7,7 @@ import type { LookSaveState } from './LookRowStore'
 
 /**
  * The phone arm of row B's left end (`programmer-chrome-design`): below `@[600px]` the layer
- * pill is capped at 120 and carries `Unsaved` / `Saving…` as a dot, with the word kept `sr-only`
+ * pill is capped at 88 and carries `Unsaved` / `Saving…` as a dot, with the word kept `sr-only`
  * — and `Save failed` keeps its word at every width, because a failed write must never be a
  * casualty of width and a dot cannot say *failed*. jsdom lays nothing out, so what is pinned is
  * the classes each arm is written in.
@@ -49,10 +49,10 @@ afterEach(() => {
 })
 
 describe('ProgrammerScopeBand — the phone arm', () => {
-  it('caps the layer pill at 120 below 600 and 220 above', () => {
+  it('caps the layer pill at 88 below 600 and 220 above', () => {
     render(<ProgrammerScopeBand />)
     const pill = screen.getByRole('radio', { name: 'Show the focused layer' })
-    expect(pill.className).toContain('max-w-[120px]')
+    expect(pill.className).toContain('max-w-[88px]')
     expect(pill.className).toContain('@[600px]:max-w-[220px]')
     expect(pill.className).toContain('relative')
   })
@@ -95,18 +95,37 @@ describe('ProgrammerScopeBand — the phone arm', () => {
   it('takes the phone arm at every width when the row is folded', () => {
     // `compact` is the caller saying "the column is wide and the row is not" — the folded row
     // shares one 40px line with the whole of row A — so it wins over the query here for exactly
-    // the reason it already wins over the two pills' `@[520px]`.
+    // the reason the pills give way to the menu.
     state.save = 'dirty'
     render(<ProgrammerScopeBand compact />)
-    const pill = screen.getByRole('radio', { name: 'Show the focused layer' })
-    expect(pill.className).toContain('max-w-[120px]')
-    expect(pill.className).not.toContain('@[600px]:max-w-[220px]')
-    expect(pill.querySelector('span[aria-hidden]')!.className).not.toContain('@[600px]:hidden')
+    expect(screen.queryByRole('radio')).toBeNull()
+    const menu = screen.getByRole('button', { name: 'Scope: Warm Wash' })
+    expect(menu.className).not.toContain('@[464px]:hidden')
+    expect(menu.querySelector(':scope > span[aria-hidden]')!.className).not.toContain('@[600px]:hidden')
     expect(screen.getByText('Unsaved', { selector: '[aria-hidden]' }).className).not.toContain(
       '@[600px]:inline',
     )
     // Still announced: the dot is what a sighted operator sees, never what anyone is told.
     expect(screen.getByText('Unsaved', { selector: '.sr-only' })).toBeTruthy()
+  })
+
+  it('draws the pills only where row B holds them, and one menu below, whose button gives', () => {
+    const { rerender } = render(<ProgrammerScopeBand />)
+    const pills = () => screen.getByRole('radio', { name: 'Show the composed output' }).parentElement!
+    expect(pills().className).toMatch(/(^| )hidden .*@\[464px\]:inline-flex/)
+    expect(screen.getByRole('button', { name: 'Scope: Warm Wash' }).className).toMatch(/min-w-0 .*@\[464px\]:hidden/)
+    state.scope = { kind: 'yours' }
+    rerender(<ProgrammerScopeBand />)
+    expect(pills().className).toMatch(/(^| )hidden .*@\[414px\]:inline-flex/)
+    expect(screen.getByRole('button', { name: 'Scope: Yours' }).className).toContain('@[414px]:hidden')
+  })
+
+  it('switches scope from the menu', () => {
+    render(<ProgrammerScopeBand compact />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Scope: Warm Wash' }), { key: 'Enter' })
+    expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual(['All', 'Yours', 'Output', 'Warm Wash'])
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Output' }))
+    expect(state.setScope).toHaveBeenLastCalledWith({ kind: 'output' })
   })
 
   it('says nothing at all when the layer is clean', () => {
@@ -117,21 +136,24 @@ describe('ProgrammerScopeBand — the phone arm', () => {
   })
 })
 
-describe('⌘K’s Show Output and Show Local (programmer-toolbar plan D13)', () => {
+describe('⌘K’s Show All, Show Yours and Show Output (programmer-toolbar plan D13)', () => {
   const command = (id: string) => readProgrammerCommands().find((c) => c.id === id)
 
-  it('offers the pill not on, and presses it', () => {
-    state.scope = { kind: 'local' }
+  it('offers the pills not on, and presses them', () => {
+    state.scope = { kind: 'all' }
     render(<ProgrammerScopeBand />)
-    expect(command('programmer.scope.local')?.canAct).toBe(false)
+    expect(command('programmer.scope.all')?.canAct).toBe(false)
     expect(command('programmer.scope.output')?.canAct).toBe(true)
     command('programmer.scope.output')!.run!()
     expect(state.setScope).toHaveBeenCalledWith({ kind: 'output' })
+    command('programmer.scope.yours')!.run!()
+    expect(state.setScope).toHaveBeenLastCalledWith({ kind: 'yours' })
   })
 
-  it('offers both from a focused layer', () => {
+  it('offers all three from a focused layer', () => {
     render(<ProgrammerScopeBand />)
-    expect(command('programmer.scope.local')).toMatchObject({ canAct: true, hint: '0 values you set' })
+    expect(command('programmer.scope.all')?.canAct).toBe(true)
+    expect(command('programmer.scope.yours')).toMatchObject({ canAct: true, hint: '0 values you set' })
     expect(command('programmer.scope.output')?.canAct).toBe(true)
   })
 })

@@ -32,9 +32,9 @@ export function PositionAimTool({ projectId, targets }: { projectId: number; tar
     current?.id !== projectId
       ? 'Aim writes the live show, and this project is not on the rig'
       : scope?.kind === 'output'
-        ? 'Output is a read of the cook — switch to Local to aim these heads'
+        ? 'Output is a read of the cook — switch to All to aim these heads'
         : scope?.kind === 'layer'
-          ? 'Aim writes Local — switch to Local to aim these heads'
+          ? 'Aim writes your own values — switch to All to aim these heads'
           : keys.length > 0
             ? null
             : 'No head here annotates its pan and tilt in degrees'

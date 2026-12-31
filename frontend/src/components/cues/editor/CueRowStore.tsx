@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { lookRowKey } from '@/components/programmer/lookRowKey'
+import type { CoveredLayer, HeadValue } from '@/components/fixtures-list/scopedCellValue'
 import { useDispatch } from 'react-redux'
 import type { store } from '@/store'
 import { cuesApi, fetchLatestCue, useHardenCueMutation, usePatchProjectCueMutation, usePressCueLayerMutation, useProjectCueCookedQuery, useProjectCueQuery } from '@/store/cues'
@@ -80,21 +81,6 @@ interface ListEdits {
   adHocFx: CueListEdit<CueAdHocFx> | null
 }
 
-/**
- * Where a composed cell's value came from (show-cue-editing plan D2): one of the cue's **own** rows,
- * or the Look layer that won it. `overrides` names the Look an own value sits over, where this
- * editor has seen one win the cell.
- */
-export type CueCellSource =
-  | { kind: 'own'; targetType: CueRowTargetType; targetKey: string; overrides?: string; reference?: PaletteReference }
-  | { kind: 'layer'; layerId: number | null; name: string | null }
-
-/** One composed value: the canonical assignment string and what said it. */
-export interface CueCellValue {
-  value: string
-  source: CueCellSource
-}
-
 export type CueRowSaveState = 'clean' | 'dirty' | 'saving' | 'error'
 
 /**
@@ -129,7 +115,7 @@ export interface CueRowStoreValue {
   cookFailed: boolean
   draft: CueRowDraft
   /** What the grid draws at one head and property — the draft over the cook. See [lookupCueCell]. */
-  lookup: (headKey: string, attribute: string, group?: string) => CueCellValue | undefined
+  lookup: (headKey: string, attribute: string, group?: string) => HeadValue | undefined
   /**
    * The value a single-axis position edit takes its other axis from: the draft, else the composed
    * cell — never the wire (the Look arm's rule).
@@ -706,16 +692,6 @@ export function CueRowStoreProvider({
     return out
   }, [rows])
 
-  // The Look that last won each cell, while this editor has been open — what an own value typed
-  // over it *overrides*. The cook keeps only the winner, so once the own row is saved the Look under
-  // it is no longer said anywhere but here.
-  const overriddenRef = useRef(new Map<string, string>())
-  for (const row of rows) {
-    if (row.layerId != null && row.layerSource?.name) {
-      overriddenRef.current.set(lookRowKey(row.targetKey, canonicalCueAttribute(row.attribute)), row.layerSource.name)
-    }
-  }
-
   const groupsByHead = useMemo(() => {
     const out = new Map<string, readonly string[]>()
     for (const fixture of fixtures ?? []) out.set(fixture.key, fixture.groups)
@@ -769,20 +745,59 @@ export function CueRowStoreProvider({
       v: string,
       cellKey: string,
       reference?: PaletteReference,
-    ): CueCellValue => ({
+      overGroup?: string,
+    ): HeadValue => ({
       value: v,
-      source: { kind: 'own', targetType, targetKey, overrides: overriddenRef.current.get(cellKey), ...(reference ? { reference } : {}) },
+      source: {
+        kind: 'own',
+        targetType,
+        targetKey,
+        ...(overGroup == null ? { covers: beneathOf(cellKey) } : { overGroup }),
+        ...(reference ? { reference } : {}),
+      },
     })
+    /** The layer's value on one head and property: the cook's, or what the own row there covers. */
+    const beneathOf = (cellKey: string): CoveredLayer | undefined => {
+      const cooked = cookedByKey.get(cellKey)
+      if (cooked == null) return undefined
+      if (cooked.layerId != null) return { layerId: cooked.layerId, name: cooked.layerSource?.name ?? null, value: cooked.value }
+      const under = cooked.covers
+      return under == null ? undefined : { layerId: under.layerId, name: under.layerSource.name, value: under.value }
+    }
+    const layerValue = (cellKey: string): HeadValue | undefined => {
+      const under = beneathOf(cellKey)
+      return under && { value: under.value, source: { kind: 'layer', layerId: under.layerId, name: under.name } }
+    }
     /** A stored row's value on one head: a reference's resolution there (the desk's, never ours), else the literal. */
     const storedValueOn = (row: CueAttributeAssignment, headKey: string): string | undefined =>
       row.reference != null ? row.resolvedByHead?.[headKey] : row.value
     /** A group's own row on one head and property: by its own property, else a reference landing there. */
     const storedGroupRow = (group: string, headKey: string, attribute: string): CueAttributeAssignment | undefined =>
       storedRows.get(cueRowKey('group', group, attribute)) ?? landedGroupRows.get(landedKey(group, headKey, attribute))
+    /** The stored group row reaching a head, but for one of [except]'s: the last one, as the cook has it. */
+    const storedGroupValue = (headKey: string, attribute: string, cellKey: string, except?: string): HeadValue | undefined => {
+      let winner: HeadValue | undefined
+      const groups = groupsByHead.get(headKey) ?? []
+      for (const row of assignments) {
+        if (row.targetType !== 'group' || row.targetKey === except || !groups.includes(row.targetKey)) continue
+        if (storedGroupRow(row.targetKey, headKey, attribute) !== row) continue
+        if (draft.get('group', row.targetKey, attribute)?.kind === 'removed') continue
+        const v = storedValueOn(row, headKey)
+        if (v != null) winner = own('group', row.targetKey, v, cellKey, row.reference ?? undefined)
+      }
+      return winner
+    }
+    /** The group whose own row, stored or typed, reaches a head under the row being read. */
+    const groupUnder = (headKey: string, attribute: string, except?: string): string | undefined => {
+      const typed = groupsByHead.get(headKey)?.find((name) => name !== except && draft.get('group', name, attribute)?.kind === 'set')
+      if (typed != null) return typed
+      const source = storedGroupValue(headKey, attribute, lookRowKey(headKey, attribute), except)?.source
+      return source?.kind === 'own' ? source.targetKey : undefined
+    }
     /** The palette a composed own value came from: the cook names its uuid (palette-references plan D18). */
     const referenceOf = (cooked: CookedRow): PaletteReference | undefined =>
       cooked.reference != null ? referenceByUuid.get(cooked.reference) : undefined
-    const lookup = (headKey: string, rawAttribute: string, group?: string): CueCellValue | undefined => {
+    const lookup = (headKey: string, rawAttribute: string, group?: string): HeadValue | undefined => {
       const attribute = canonicalCueAttribute(rawAttribute)
       const cellKey = lookRowKey(headKey, attribute)
       if (group != null) {
@@ -790,19 +805,20 @@ export function CueRowStoreProvider({
         // on their own rows.
         const pending = draft.get('group', group, attribute)
         if (pending?.kind === 'removed') return undefined
-        if (pending?.kind === 'set') return own('group', group, pending.value, cellKey)
+        const over = groupUnder(headKey, attribute, group)
+        if (pending?.kind === 'set') return own('group', group, pending.value, cellKey, undefined, over)
         const stored = storedGroupRow(group, headKey, attribute)
         const storedValue = stored == null ? undefined : storedValueOn(stored, headKey)
-        return stored == null || storedValue == null ? undefined : own('group', group, storedValue, cellKey, stored.reference)
+        return stored == null || storedValue == null ? undefined : own('group', group, storedValue, cellKey, stored.reference, over)
       }
       const pending = draft.get('fixture', headKey, attribute)
-      if (pending?.kind === 'set') return own('fixture', headKey, pending.value, cellKey)
+      if (pending?.kind === 'set') return own('fixture', headKey, pending.value, cellKey, undefined, groupUnder(headKey, attribute))
       const cooked = cookedByKey.get(cellKey)
       const sourceType = cooked?.sourceTargetType ?? (cooked ? (cooked.targetType === 'group' ? 'group' : 'fixture') : null)
       const sourceKey = cooked?.sourceTargetKey ?? cooked?.targetKey
       const cookedOwn = cooked != null && cooked.layerId == null
       if (cookedOwn && sourceType === 'fixture' && pending?.kind !== 'removed') {
-        return own('fixture', sourceKey ?? headKey, cooked.value, cellKey, referenceOf(cooked))
+        return own('fixture', sourceKey ?? headKey, cooked.value, cellKey, referenceOf(cooked), groupUnder(headKey, attribute))
       }
       // A group's own row reaches its members unless a fixture row of their own beats it.
       for (const name of groupsByHead.get(headKey) ?? []) {
@@ -813,12 +829,8 @@ export function CueRowStoreProvider({
         if (draft.get('group', sourceKey, attribute)?.kind !== 'removed') {
           return own('group', sourceKey, cooked.value, cellKey, referenceOf(cooked))
         }
-        return undefined
       }
-      if (cooked != null && cooked.layerId != null) {
-        return { value: cooked.value, source: { kind: 'layer', layerId: cooked.layerId, name: cooked.layerSource?.name ?? null } }
-      }
-      return undefined
+      return (cookedOwn ? storedGroupValue(headKey, attribute, cellKey) : undefined) ?? layerValue(cellKey)
     }
     const composedValue = (targetType: CueRowTargetType, targetKey: string, rawAttribute: string): string | undefined => {
       const attribute = canonicalCueAttribute(rawAttribute)
@@ -829,10 +841,10 @@ export function CueRowStoreProvider({
         const members = (fixtures ?? []).filter((f) => f.groups.includes(targetKey))
         const member = members.find((f) => f.attributes?.some((a) => canonicalCueAttribute(a.name) === attribute)) ?? members[0]
         const stored = storedRows.get(cueRowKey('group', targetKey, attribute))
-        if (stored != null) return member ? storedValueOn(stored, member.key) : stored.reference == null ? stored.value : undefined
-        return member ? cookedByKey.get(lookRowKey(member.key, attribute))?.value : undefined
+        if (stored != null && pending?.kind !== 'removed') return member ? storedValueOn(stored, member.key) : stored.reference == null ? stored.value : undefined
+        return member ? lookup(member.key, attribute)?.value : undefined
       }
-      return cookedByKey.get(lookRowKey(targetKey, attribute))?.value
+      return lookup(targetKey, attribute)?.value
     }
 
     const heads = new Set<string>()

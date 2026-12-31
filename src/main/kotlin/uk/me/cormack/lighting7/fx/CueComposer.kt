@@ -80,6 +80,18 @@ data class CookWinner(
     val source: LayerSource,
 )
 
+/** What a cue's own rows cover: the value its layers cook to there, and the layer that won it. */
+data class CoveredLayerValue(
+    val winner: CookWinner,
+    val value: CueAssignmentResolver.AttributeValue,
+)
+
+/** One of the cue's own rows under another: a group's under a head's, by the target it was stored on. */
+data class CoveredOwnRow(
+    val target: TargetRef,
+    val value: CueAssignmentResolver.AttributeValue,
+)
+
 /**
  * Which of a layer's *own* effects a higher stomping layer has switched off:
  * `layerId → targetKey → property names`.
@@ -178,6 +190,10 @@ internal object CueComposer {
         val value: CueAssignmentResolver.AttributeValue,
         /** Which layer last wrote this key. Null once a local row has overlaid it. */
         val winner: CookWinner? = null,
+        /** See [CueAssignmentResolver.Assignment.covers]. */
+        val covers: CoveredLayerValue? = null,
+        /** See [CueAssignmentResolver.Assignment.coversRow]. */
+        val coversRow: CoveredOwnRow? = null,
         /**
          * The winning row's fade, or null to snap. Belongs to the *winner*, not the key: a MAX
          * blend that kept the value beneath still had the later layer decide the outcome, and
@@ -381,7 +397,9 @@ internal object CueComposer {
         // the same specificity rule [CueAssignmentResolver.applySpecificity] applies — resolved here
         // because after cooking there is only one contributor left to carry the flag.
         for (row in localRows.sortedBy { if (it.targetIsGroup) 0 else 1 }) {
-            acc[Key(row.targetKey, row.attribute)] = Contribution(
+            val key = Key(row.targetKey, row.attribute)
+            val beneath = acc[key]
+            acc[key] = Contribution(
                 targetKey = row.targetKey,
                 attribute = row.attribute,
                 targetIsGroup = row.targetIsGroup,
@@ -391,6 +409,10 @@ internal object CueComposer {
                 // Explicitly null: a local row belongs to no layer, and leaving a layer's winner
                 // in place here would report the overwritten layer as the reason for the value.
                 winner = null,
+                covers = beneath?.let { below -> below.winner?.let { CoveredLayerValue(it, below.value) } ?: below.covers },
+                coversRow = beneath?.takeIf { it.winner == null }?.let { below ->
+                    CoveredOwnRow(below.sourceTarget ?: TargetRef.Fixture(below.targetKey), below.value)
+                },
                 // Pass-through, not null: the overlay must not silently discard a fade the caller
                 // put on its own row, the way it deliberately discards the layer attribution.
                 fadeDurationMs = row.fadeDurationMs,
@@ -418,6 +440,8 @@ internal object CueComposer {
                 compositionOverride = c.compositionOverride,
                 value = c.value,
                 layerWinner = c.winner,
+                covers = c.covers,
+                coversRow = c.coversRow,
                 fadeDurationMs = c.fadeDurationMs,
                 bundleRole = c.bundleRole,
                 sourceTarget = c.sourceTarget,

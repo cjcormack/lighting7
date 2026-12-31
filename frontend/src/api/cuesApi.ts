@@ -41,6 +41,13 @@ export interface LayerSource {
   name: string
 }
 
+/** What a layer stack gives one property: its top layer there, and the value the stack cooks to. */
+export interface LayerValue {
+  layerId: number
+  layerSource: LayerSource
+  value: string
+}
+
 export interface CueLayer {
   /**
    * What this layer applies: **exactly one** of `lookId` / `paletteId`.
@@ -587,6 +594,11 @@ export interface CookedRow {
   sourceTargetKey?: string | null
   /** The palette's uuid, where this is one of the cue's own `pal:` rows resolved here (palette-references plan D18). */
   reference?: string | null
+  /**
+   * On one of the cue's own rows: the top layer that sets this key too, and what the layers give it. The
+   * head goes back to it only where no other own row of the cue's lies between (the desk's `coversRow`).
+   */
+  covers?: LayerValue | null
 }
 
 export interface CueCookedResponse {

@@ -44,7 +44,7 @@ export interface CellWriters {
   ): void
   writeSetting(fixtureKey: string, attribute: string, ref: ChannelRef, level: number): void
   /**
-   * Take a property out of Local — the marquee's Backspace. In a cue context it takes the cue's own
+   * Take the operator's own value off a property — the marquee's Backspace. In a cue context it takes the cue's own
    * row away (`CueRowStore.removeValue`). A Look layer's row draft has no removal (`LookRowStore`
    * exposes `setValue` alone), so in that context this is a no-op and the container does not offer
    * the key there. A no-op rather than a throw because the writers are one object serving every

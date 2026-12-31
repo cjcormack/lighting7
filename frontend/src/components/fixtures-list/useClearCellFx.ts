@@ -33,10 +33,12 @@ import type { HistoryStep } from '../../lib/historyStep'
  *    also when they should be read, since the question is what is running *now*.
  *  - **The stop is the same pair of mutations the FX table's Stop calls**, including the `.catch`:
  *    `errorToastMiddleware` reports the failure, and this only stops the unhandled rejection.
+ *  - **It answers whether the cells had an effect of the operator's own at all**, stopped or left
+ *    running, so the caller can say when a clear found nothing.
  *  - **Group membership comes from the fixture list**, the entry the grid is built from, through
  *    the same helper the FX lens expands a group-targeted effect with.
  */
-export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>, historyStep?: HistoryStep) => void {
+export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>, historyStep?: HistoryStep) => boolean {
   const { data: effects } = useActiveFxQuery(undefined, { skip: !enabled })
   const { data: fixtures } = useFixtureListQuery()
   const [removeFx] = useRemoveFxMutation()
@@ -52,7 +54,7 @@ export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>,
 
   return useCallback((cleared, historyStep) => {
     const { enabled: on, effects: running, membersByGroup: members } = latest.current
-    if (!on || running == null || running.length === 0) return
+    if (!on || running == null || running.length === 0) return false
     const { stop, partial } = fxToStop(running, (name) => members.get(name) ?? [], cleared)
     for (const effect of stop) {
       const request = effect.isGroupTarget
@@ -63,6 +65,7 @@ export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>,
     // Nothing is said about the ones that went — the rig and the FX table both show it. The ones
     // that did not are the half that would otherwise look like the key misfiring.
     if (partial.length > 0) toast.warning(partialSweepMessage(partial))
+    return stop.length > 0 || partial.length > 0
     // The two mutation triggers are stable for the mount; everything else is read from the ref
     // above, which is what keeps this callback's identity out of the window listener's deps.
   }, [removeFx, removeGroupFx])

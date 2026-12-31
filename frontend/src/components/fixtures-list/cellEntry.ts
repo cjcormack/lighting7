@@ -1,4 +1,4 @@
-import type { ProgrammerScope } from '../programmer/ProgrammerScope'
+import { isOwnScope, type ProgrammerScope } from '../programmer/ProgrammerScope'
 import type { CellActionCopy, CellKeyboardPermission } from '../sheet/cellEntry'
 
 // The generic half — which cell a keystroke opens, the DOM guards, and the two shapes the
@@ -51,14 +51,12 @@ export type { CellActionCopy, CellKeyboardPermission } from '../sheet/cellEntry'
  * read-only cell's `pointer-events-none` only retargets the press there), so the keyboard cannot
  * rely on there being no cells to type at. And `useCellWriters` has no arm for Output or for a focused
  * *template* layer — `ProgrammerGrid` supplies a `live` context for both — so a commit taken in
- * either would put literals into Local under a grid drawing itself as a read. That is the hole
+ * either would put values of the operator's own under a grid drawing itself as a read. That is the hole
  * `AttributeCell`'s `disabled` and `SpreadPopover`'s template gate each close for their own path, and
  * this closes it for the keyboard and the bar.
  *
- *  - **Local**, or no scope at all — the two plain list routes, whose cells write straight to the
- *    programmer through `useCellWriters`' `live` arm, which is Local by another name: both. (It
- *    was answered this way while it was unreachable, on the principle that the default should be
- *    the permissive one; the lists gained a marquee of their own this session and now reach it.)
+ *  - **All** and **Yours**, or no scope at all — the two plain list routes, whose cells write straight
+ *    to the programmer through `useCellWriters`' `live` arm: both.
  *  - **Output**: neither. It is a read of the cook.
  *  - **A focused Look layer**: entry only. A value typed there lands in the row draft the way a
  *    cell edit does; Backspace does not, because the draft has no removal (`LookRowStore` exposes
@@ -69,7 +67,7 @@ export function cellKeyboardPermission(
   scope: ProgrammerScope | null,
   focusedPalette: boolean,
 ): CellKeyboardPermission {
-  if (scope == null || scope.kind === 'local') return { entry: true, clear: true }
+  if (scope == null || isOwnScope(scope)) return { entry: true, clear: true }
   if (scope.kind === 'output') return { entry: false, clear: false }
   return focusedPalette ? { entry: false, clear: false } : { entry: true, clear: false }
 }
@@ -79,7 +77,7 @@ export function cellKeyboardPermission(
  *
  * Set is one gesture — open the first selected cell's editor over the whole selection, which is
  * what Enter does — and the title names where the value lands, because that is the scope's
- * answer and not the button's: Local, or the focused Look's rows. Where the gesture is refused the
+ * answer and not the button's: the operator's own values, or the focused Look's rows. Where the gesture is refused the
  * title carries the reason, in the words `SpreadPopover` already uses for its own template gate, so
  * the three disabled controls on one bar do not explain themselves three ways. The reasons follow
  * [cellKeyboardPermission] rather than restating it: a title can never promise a gesture the gate
@@ -92,21 +90,27 @@ export function cellActionCopy(
 ): CellActionCopy {
   const cells = `${cellCount} selected cell${cellCount === 1 ? '' : 's'}`
   if (scope?.kind === 'output') {
-    const reason = 'Output is a read of the cook — switch to Local to set these cells'
+    const reason = 'Output is a read of the cook — switch to All to set these cells'
     return { setTitle: reason, clearTitle: reason }
   }
   if (scope?.kind === 'layer') {
     if (focusedPalette) {
-      const reason = 'This layer applies a palette — switch to Local to set these cells'
+      const reason = 'This layer applies a palette — switch to All to set these cells'
       return { setTitle: reason, clearTitle: reason }
     }
     return {
       setTitle: `Set the ${cells} in the focused layer's rows (Enter)`,
-      clearTitle: "A layer's rows cannot be cleared from here — switch to Local",
+      clearTitle: "A layer's rows cannot be cleared from here — switch to All",
+    }
+  }
+  if (scope == null) {
+    return {
+      setTitle: `Set the ${cells} in Local — this is what Record will take (Enter)`,
+      clearTitle: `Take the ${cells} out of Local, including any FX busked on them (Backspace)`,
     }
   }
   return {
-    setTitle: `Set the ${cells} in Local — this is what Record will take (Enter)`,
-    clearTitle: `Take the ${cells} out of Local, including any FX busked on them (Backspace)`,
+    setTitle: `Set the ${cells} as your own values, over any Look (Enter)`,
+    clearTitle: `Take your own values off the ${cells}, and any FX busked on them (Backspace)`,
   }
 }

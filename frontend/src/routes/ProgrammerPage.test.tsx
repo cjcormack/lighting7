@@ -397,9 +397,8 @@ describe('ProgrammerPage', () => {
 
   it('names what the grid is pointed at', () => {
     draw()
-    // Local is the landing scope: the programmer opens on what you are about to busk, not on a
-    // read-only view of the cook.
-    expect(screen.getByLabelText('Show only the values you set')).toHaveAttribute(
+    // All is the landing scope: the programmer opens on what Record would take.
+    expect(screen.getByLabelText('Show your values and the Looks beneath them')).toHaveAttribute(
       'data-state',
       'on',
     )

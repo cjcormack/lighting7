@@ -1,9 +1,9 @@
-import { Fragment } from 'react'
 import { AudioWaveform, Layers } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { LegendSwatch, SheetPage } from '@/components/sheet/SheetPage'
 import { LENS_CHIP_FACE, lensChipTone } from './lensChip'
-import { OWNERSHIP_LABELS, layerCellClass, lookLayerCellClass, ownershipCellClass, referenceCellClass } from './ownership'
+import { CoveredCorner } from './CellMarkPill'
+import { OWNERSHIP_LABELS, cellSourceClass, layerCellClass, lookLayerCellClass, ownershipCellClass, referenceCellClass } from './ownership'
 import {
   LAYER_LEGEND_GLOSS,
   LAYER_LEGEND_ORDER,
@@ -16,8 +16,12 @@ import {
   LOOK_LAYER_LEGEND_SHORT,
   REFERENCE_LEGEND_GLOSS,
   REFERENCE_LEGEND_SHORT,
+  VALUES_LEGEND_GLOSS,
+  VALUES_LEGEND_MARKS,
+  VALUES_LEGEND_ORDER,
+  VALUES_LEGEND_SHORT,
 } from './ownershipLegendModel'
-import type { LayerLegendKey } from './ownershipLegendModel'
+import type { LayerLegendKey, ValuesLegendKey } from './ownershipLegendModel'
 import type { CellState } from './scopedCellValue'
 import type { CellOwnership, CellOwnershipSource } from './useRowOwnership'
 
@@ -62,42 +66,93 @@ export function OwnershipLegend({
     <LegendFooter className={className} fixtureCount={fixtureCount} selectedCount={selectedCount}>
       <span className="hidden font-medium @[760px]:inline">Owned by</span>
       {LEGEND_ORDER.map((source) => (
-        <Fragment key={source}>
-          <span
-            title={OWNERSHIP_LABELS[source]}
-            className={cn('flex shrink-0 items-center gap-1.5', source === 'baseline' && 'opacity-62')}
-          >
-            {source === 'fx' ? <LensChipSample held={false} /> : <OwnershipSwatch source={source} />}
-            <span className="@[1100px]:hidden">{LEGEND_SHORT[source]}</span>
-            <span className="hidden @[1100px]:inline">{LEGEND_GLOSS[source]}</span>
-          </span>
-          {source === 'fx' && (
-            <span title={LENS_HELD_GLOSS} className="hidden shrink-0 items-center gap-1.5 @[620px]:flex">
-              <LensChipSample held />
-              <span className="@[1100px]:hidden">{LENS_HELD_SHORT}</span>
-              <span className="hidden @[1100px]:inline">{LENS_HELD_GLOSS}</span>
-            </span>
-          )}
-        </Fragment>
+        <FooterSource key={source} source={source} />
       ))}
       {/* Hidden below `@[520px]` rather than left to be clipped: the row is `overflow-hidden` and
           every item is `shrink-0`, so the alternative is these sliced off mid-word with nothing
           saying they were there. They are the items furthest from the counts, and the cells carry
           their pills, so they are the right ones to drop first. */}
-      <span
-        className="ml-auto hidden shrink-0 items-center gap-1.5 @[520px]:flex"
-        title={REFERENCE_LEGEND_GLOSS}
-      >
-        <ReferenceSwatch />
-        <span className="@[1100px]:hidden">{REFERENCE_LEGEND_SHORT}</span>
-        <span className="hidden @[1100px]:inline">{REFERENCE_LEGEND_GLOSS}</span>
-      </span>
+      <FooterReference />
       <span className="hidden shrink-0 items-center gap-1.5 @[520px]:flex" title={LOOK_LAYER_LEGEND_GLOSS}>
         <LookLayerSwatch />
         <span className="@[1100px]:hidden">{LOOK_LAYER_LEGEND_SHORT}</span>
         <span className="hidden @[1100px]:inline">{LOOK_LAYER_LEGEND_GLOSS}</span>
       </span>
     </LegendFooter>
+  )
+}
+
+/** One ownership source in the footer; an effect's brings its held-back twin. */
+function FooterSource({ source, className }: { source: CellOwnershipSource; className?: string }) {
+  return (
+    <>
+      <span
+        title={OWNERSHIP_LABELS[source]}
+        className={cn('flex shrink-0 items-center gap-1.5', source === 'baseline' && 'opacity-62', className)}
+      >
+        {source === 'fx' ? <LensChipSample held={false} /> : <OwnershipSwatch source={source} />}
+        <span className="@[1100px]:hidden">{LEGEND_SHORT[source]}</span>
+        <span className="hidden @[1100px]:inline">{LEGEND_GLOSS[source]}</span>
+      </span>
+      {source === 'fx' && (
+        <span title={LENS_HELD_GLOSS} className="hidden shrink-0 items-center gap-1.5 @[620px]:flex">
+          <LensChipSample held />
+          <span className="@[1100px]:hidden">{LENS_HELD_SHORT}</span>
+          <span className="hidden @[1100px]:inline">{LENS_HELD_GLOSS}</span>
+        </span>
+      )}
+    </>
+  )
+}
+
+function FooterReference() {
+  return (
+    <span
+      className="ml-auto hidden shrink-0 items-center gap-1.5 @[520px]:flex"
+      title={REFERENCE_LEGEND_GLOSS}
+    >
+      <ReferenceSwatch />
+      <span className="@[1100px]:hidden">{REFERENCE_LEGEND_SHORT}</span>
+      <span className="hidden @[1100px]:inline">{REFERENCE_LEGEND_GLOSS}</span>
+    </span>
+  )
+}
+
+/** The marks this longer key drops first where the footer cannot hold every item. */
+const VALUES_MARK_CLASS: Partial<Record<CellOwnershipSource, string>> = {
+  cue: 'hidden @[700px]:flex',
+  baseline: 'hidden @[860px]:flex',
+}
+
+/** The footer key under *All* and *Yours*. */
+export function ValuesLegend({
+  className,
+  fixtureCount,
+  selectedCount,
+}: LegendCountProps & { className?: string }) {
+  return (
+    <LegendFooter className={className} fixtureCount={fixtureCount} selectedCount={selectedCount}>
+      <span className="hidden font-medium @[760px]:inline">Set by</span>
+      {VALUES_LEGEND_ORDER.map((key) => (
+        <span key={key} title={VALUES_LEGEND_GLOSS[key]} className="flex shrink-0 items-center gap-1.5">
+          <ValuesSwatch legendKey={key} />
+          <span className="@[1100px]:hidden">{VALUES_LEGEND_SHORT[key]}</span>
+          <span className="hidden @[1100px]:inline">{VALUES_LEGEND_GLOSS[key]}</span>
+        </span>
+      ))}
+      {VALUES_LEGEND_MARKS.map((source) => (
+        <FooterSource key={source} source={source} className={VALUES_MARK_CLASS[source]} />
+      ))}
+      <FooterReference />
+    </LegendFooter>
+  )
+}
+
+function ValuesSwatch({ legendKey }: { legendKey: ValuesLegendKey }) {
+  return (
+    <LegendSwatch className={cn('relative', cellSourceClass(legendKey === 'layer' ? { kind: 'layer', name: null } : { kind: 'own' }))}>
+      {legendKey === 'covers' && <CoveredCorner />}
+    </LegendSwatch>
   )
 }
 
@@ -245,18 +300,7 @@ export function OwnershipKey() {
   return (
     <KeyList heading="Owned by">
       {LEGEND_ORDER.map((source) => (
-        <Fragment key={source}>
-          <li className="flex items-center gap-2">
-            {source === 'fx' ? <LensChipSample held={false} /> : <OwnershipSwatch source={source} />}
-            <span className={cn(source === 'baseline' && 'opacity-62')}>{LEGEND_GLOSS[source]}</span>
-          </li>
-          {source === 'fx' && (
-            <li className="flex items-center gap-2">
-              <LensChipSample held />
-              {LENS_HELD_GLOSS}
-            </li>
-          )}
-        </Fragment>
+        <KeySource key={source} source={source} />
       ))}
       <li className="flex items-center gap-2">
         <ReferenceSwatch />
@@ -265,6 +309,44 @@ export function OwnershipKey() {
       <li className="flex items-center gap-2">
         <LookLayerSwatch />
         {LOOK_LAYER_LEGEND_GLOSS}
+      </li>
+    </KeyList>
+  )
+}
+
+function KeySource({ source }: { source: CellOwnershipSource }) {
+  return (
+    <>
+      <li className="flex items-center gap-2">
+        {source === 'fx' ? <LensChipSample held={false} /> : <OwnershipSwatch source={source} />}
+        <span className={cn(source === 'baseline' && 'opacity-62')}>{LEGEND_GLOSS[source]}</span>
+      </li>
+      {source === 'fx' && (
+        <li className="flex items-center gap-2">
+          <LensChipSample held />
+          {LENS_HELD_GLOSS}
+        </li>
+      )}
+    </>
+  )
+}
+
+/** The same key as [ValuesLegend], stacked for the phone. */
+export function ValuesKey() {
+  return (
+    <KeyList heading="Set by">
+      {VALUES_LEGEND_ORDER.map((key) => (
+        <li key={key} className="flex items-center gap-2">
+          <ValuesSwatch legendKey={key} />
+          {VALUES_LEGEND_GLOSS[key]}
+        </li>
+      ))}
+      {VALUES_LEGEND_MARKS.map((source) => (
+        <KeySource key={source} source={source} />
+      ))}
+      <li className="flex items-center gap-2">
+        <ReferenceSwatch />
+        {REFERENCE_LEGEND_GLOSS}
       </li>
     </KeyList>
   )

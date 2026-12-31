@@ -74,6 +74,15 @@ data class ProgrammerLayer(
 }
 
 /**
+ * The layers that contribute, in rank order: what [CookWinner.index] and [ProgrammerStore.layerRankOf]
+ * count through.
+ */
+internal fun List<ProgrammerLayer>.contributing(): List<ProgrammerLayer> {
+    val byId = associateBy { it.layerId }
+    return CueComposer.contributingLayers(map { it.toCookLayer() }).map { byId.getValue(it.layerId) }
+}
+
+/**
  * A cue layer's fields beside its source and place — one list, so Update's writer
  * (`writeLayerStackIntoCue`) and the change count ([ProgrammerStore.layerChangesSinceInclude]) cannot
  * disagree about what a retune is.
@@ -1129,6 +1138,9 @@ class ProgrammerLayerStack(
             } else {
                 eng.programmer.republishKeys(publish, rowFades)
             }
+        } else {
+            // The value or layer beneath an operator's own can move with nothing to publish.
+            engine().provenance.emitUpdate()
         }
         return ProgrammerLayerOutcome(moved.size, fx.spawned, fx.retracted, fx.repriorised)
     }

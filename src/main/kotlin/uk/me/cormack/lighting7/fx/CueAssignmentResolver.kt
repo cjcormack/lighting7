@@ -63,6 +63,13 @@ class CueAssignmentResolver {
          */
         val layerWinner: CookWinner? = null,
         /**
+         * On a cue's own row, the layers' value under every own row on this key, or null where no layer
+         * sets it. Composition ignores it; `GET /cues/{id}/cooked` says it.
+         */
+        val covers: CoveredLayerValue? = null,
+        /** On a cue's own row, the own row directly beneath it, which shows first when this one goes. */
+        val coversRow: CoveredOwnRow? = null,
+        /**
          * How long this row's value should take to arrive on the rig, or null to snap.
          *
          * Composition ignores it, like [layerWinner] — it is a transmit-time instruction, not an

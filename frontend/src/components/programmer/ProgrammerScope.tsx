@@ -5,15 +5,16 @@ import type { ReactNode } from 'react'
 /**
  * What the programmer's value grid is currently pointed at.
  *
- * Three readings of the same rig, through the same grid, the same cell editors and the same
+ * Four readings of the same rig, through the same grid, the same cell editors and the same
  * drag-select — only the band above it and the dimmed columns change. That sameness is the point:
  * it is what makes editing a Look *feel* local rather than feel like a trip to a library.
  *
  * - `output` — the cook, read-only. Every fixture, every column, tinted by which stack entry won
  *   it. Clicking a tinted cell jumps the scope to its owner, which is what finally makes the
  *   ownership colours navigational rather than decorative.
- * - `local` — what the operator set and nothing else, so "what will Record take?" is something to
- *   look at rather than a colour to trust.
+ * - `all` — what Record would take: the layers' values and the operator's own together, all editable.
+ *   A value typed here is the operator's own.
+ * - `yours` — the operator's own values and nothing else.
  * - `layer` — one Look layer's own rows, editable in place.
  *
  * Keyed by **`layerId`, not `lookId`**: two layers in one stack may apply the same Look at
@@ -21,10 +22,11 @@ import type { ReactNode } from 'react'
  */
 export type ProgrammerScope =
   | { kind: 'output' }
-  | { kind: 'local' }
+  | { kind: 'all' }
+  | { kind: 'yours' }
   | { kind: 'layer'; layerId: number }
 
-const LOCAL_SCOPE: ProgrammerScope = { kind: 'local' }
+const ALL_SCOPE: ProgrammerScope = { kind: 'all' }
 const OUTPUT_SCOPE: ProgrammerScope = { kind: 'output' }
 
 export interface ProgrammerScopeActions {
@@ -89,13 +91,13 @@ export function NoProgrammerScope({ children }: { children: ReactNode }) {
  * would then bounce the operator to Output for reasons they never saw.
  *
  * **Deliberately not an `EditorContextValue` arm.** That type is a *write-routing* discriminator
- * with about fifteen consumers, and Output and Local differ only in what is **read** — they are
- * the same write target, so they would be two arms indistinguishable to every consumer but one.
+ * with about fifteen consumers, and Output, All and Yours differ only in what is **read** — they are
+ * the same write target, so they would be arms indistinguishable to every consumer but one.
  * It also has to carry a setter, which would defeat the memo `EditorContextProvider` exists for.
  * `ProgrammerGrid` derives a `lookLayer` editor context from this instead.
  */
 export function ProgrammerScopeProvider({ children }: { children: ReactNode }) {
-  const [scope, setScope] = useState<ProgrammerScope>(LOCAL_SCOPE)
+  const [scope, setScope] = useState<ProgrammerScope>(ALL_SCOPE)
   const { data: layers } = useProgrammerLayersQuery()
 
   // Through a ref so the actions object stays identity-stable across layer-stack broadcasts: it is
@@ -133,6 +135,11 @@ export function ProgrammerScopeProvider({ children }: { children: ReactNode }) {
 function scopesEqual(a: ProgrammerScope, b: ProgrammerScope): boolean {
   if (a.kind !== b.kind) return false
   return a.kind !== 'layer' || b.kind !== 'layer' || a.layerId === b.layerId
+}
+
+/** The two scopes whose edits are the operator's own values: *All* and *Yours*. */
+export function isOwnScope(scope: ProgrammerScope | null): scope is { kind: 'all' } | { kind: 'yours' } {
+  return scope?.kind === 'all' || scope?.kind === 'yours'
 }
 
 /** The focused layer's id, or null in any other scope. */

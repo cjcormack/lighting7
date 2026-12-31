@@ -10,7 +10,7 @@ import type { ProgrammerScope } from './ProgrammerScope'
  * chrome system is written in. The stand-in calls `renderToolbar` with inert parts, exactly as
  * the real one would, and records the placeholder it was handed.
  */
-const state = { scope: { kind: 'local' } as ProgrammerScope }
+const state = { scope: { kind: 'all' } as ProgrammerScope }
 const container = { filterPlaceholder: undefined as string | undefined }
 
 vi.mock('@/components/fixtures-list/FixturesListContainer', () => ({
@@ -48,7 +48,10 @@ vi.mock('./ProgrammerTableTabs', () => ({
 vi.mock('./SelectionBar', () => ({ SelectionBar: () => null }))
 vi.mock('./LayerRowNotices', () => ({ LayerRowNotices: () => null }))
 vi.mock('./LookRowStore', () => ({ useLookRowStore: () => null }))
-vi.mock('./ProgrammerScope', () => ({ useProgrammerScope: () => state.scope }))
+vi.mock('./ProgrammerScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ProgrammerScope')>()),
+  useProgrammerScope: () => state.scope,
+}))
 
 const { ProgrammerGrid } = await import('./ProgrammerGrid')
 const { FIXTURE_FILTER_PLACEHOLDER_SHORT } = await import('@/lib/fixtureFilterCopy')
@@ -68,7 +71,7 @@ function draw() {
 
 afterEach(() => {
   cleanup()
-  state.scope = { kind: 'local' }
+  state.scope = { kind: 'all' }
   container.filterPlaceholder = undefined
 })
 
