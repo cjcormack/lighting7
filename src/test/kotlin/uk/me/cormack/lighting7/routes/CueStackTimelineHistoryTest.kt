@@ -12,18 +12,26 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.history.HistoryEntry
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
+import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
+import uk.me.cormack.lighting7.models.TransitionKind
 import uk.me.cormack.lighting7.plugins.HISTORY_ENTRY_HEADER
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -155,4 +163,45 @@ class CueStackTimelineHistoryTest : RouteIntegrationTest() {
     }
 
     private suspend fun get(path: String, client: HttpClient): CueDetails = client.get(path).body()
+
+    private fun transitionOp(op: String, cueId: Int, body: String) =
+        JsonObject(mapOf("op" to JsonPrimitive(op), "cueId" to JsonPrimitive(cueId)) + Json.parseToJsonElement(body).jsonObject)
+
+    @Test
+    fun `an edit of a transition is one entry named by what it did, and undo and redo carry the lanes and the fade`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
+        state.show.fixtures.patchListChanged()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Look one", rows = listOf(CueAttributeAssignmentDto("fixture", "hex-1", "dimmer", "255")))
+        transaction(state.database) {
+            DaoCue[q1].fadeDuration = Duration.ofSeconds(4)
+            DaoCueStackEntry.all().single { it.cueId == q1 }.cueNumber = "13"
+        }
+        state.ensureHistory(projectId)
+        fun stored() = transaction(state.database) { DaoCue[q1].run { transition.map { Triple(it.kind, it.startMs, it.timeMs) } to fadeDuration?.toMillis() } }
+        val hexName = state.show.fixtures.untypedGroupableFixture("hex-1").displayName
+        suspend fun labelOf(op: String, body: String) = entryOf(client.edit(act, transitionOp(op, q1, body))).label
+
+        assertEquals("Q13: Colour starts at 1.5s", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","startMs":1500}]}"""))
+        assertEquals("Q13: Colour runs from 2s to 5.25s", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","startMs":2000,"timeMs":3250}]}"""))
+        assertEquals("Q13: Intensity up · $hexName is on Sine In/Out", labelOf("transitionSet", """{"lanes":[{"kind":"UP","target":{"type":"fixture","key":"hex-1"},"curve":"SINE_IN_OUT"}]}"""))
+        assertEquals("Q13: 2 lanes changed", labelOf("transitionSet", """{"lanes":[{"kind":"COLOUR","timeMs":1000},{"kind":"BEAM","settingsAt":"END"}]}"""))
+        assertEquals("Q13: Beam uses the cue's", labelOf("transitionClear", """{"kind":"BEAM"}"""))
+        assertEquals("Q13: Every lane uses the cue's", labelOf("transitionClear", "{}"))
+
+        val set = client.edit(act, transitionOp("transitionSet", q1, """{"lanes":[{"kind":"UP","startMs":1000,"timeMs":4000}]}"""))
+        val stretch = client.edit(act, transitionOp("transitionStretch", q1, """{"toMs":10000}"""))
+        assertEquals("Q13: Stretched to 10s", entryOf(stretch).label)
+        val after = listOf(Triple(TransitionKind.UP, 2_000L, 8_000L)) to 8_000L
+        assertEquals(after, stored())
+
+        val id = entryOf(stretch).id
+        assertEquals(HttpStatusCode.OK, client.move("undo", id).status)
+        assertEquals(listOf(Triple(TransitionKind.UP, 1_000L, 4_000L)) to 4_000L, stored())
+        assertFalse(entryOf(set).undone)
+        assertEquals(HttpStatusCode.OK, client.move("redo", id).status)
+        assertEquals(after, stored())
+    }
 }

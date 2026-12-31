@@ -103,4 +103,6 @@ export interface TransitionDarkMove {
   timeMs: number
   forEntryId: number
   forLabel: string
+  /** A follow fires that cue before the heads are there, so its GO lands them. */
+  tooQuick?: boolean
 }

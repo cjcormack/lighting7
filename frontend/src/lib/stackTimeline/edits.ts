@@ -1,10 +1,10 @@
 import type { CueTarget } from '@/api/cuesApi'
-import type { TimelineCellRef, TimelineEditOp, TimelineEntry, TimelineLayer, TimelineSourceRef } from '@/api/stackTimelineApi'
+import type { TimelineCellRef, TimelineEditOp, TransitionEditOp, TimelineEntry, TimelineLayer, TimelineSourceRef } from '@/api/stackTimelineApi'
 import { cellAt, type TimelineCells } from './cells'
 import type { TimelineColumn, TimelineFilled } from './model'
 
 /** The cues [ops] write. */
-export function editedCues(ops: readonly TimelineEditOp[]): Set<number> {
+export function editedCues(ops: readonly (TimelineEditOp | TransitionEditOp)[]): Set<number> {
   return new Set(ops.flatMap((op) => (op.op === 'replace' ? op.cueIds : [op.op === 'stateCopy' ? op.to.cueId : op.cueId])))
 }
 

@@ -25,7 +25,7 @@ import type {
   CueEntryPatch,
   StackMoveInDarkPlan,
 } from '../api/cueStacksApi'
-import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite } from '../api/stackTimelineApi'
+import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite, TransitionEditOp } from '../api/stackTimelineApi'
 import type { CueTransition } from '../api/transitionApi'
 import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
@@ -264,13 +264,13 @@ export const cueStacksApi = restApi.injectEndpoints({
      */
     editCueStackTimeline: build.mutation<
       TimelineEditAnswer,
-      { projectId: number; stackId: number; ops: TimelineEditOp[]; open?: number[]; changeId?: string }
+      { projectId: number; stackId: number; ops: (TimelineEditOp | TransitionEditOp)[]; open?: number[]; changeId?: string; gesture?: string }
     >({
-      query: ({ projectId, stackId, ops, open, changeId }) => ({
+      query: ({ projectId, stackId, ops, open, changeId, gesture }) => ({
         url: `projects/${projectId}/cue-stacks/${stackId}/timeline/edit`,
         method: 'POST',
         body: { ops, ...(open?.length ? { open } : {}) },
-        headers: changeHeaders(changeId),
+        headers: changeHeaders(changeId, gesture),
       }),
       transformResponse: (response: TimelineEditResponse | null, meta, { ops }) => {
         const { response: http } = (meta as FetchBaseQueryMeta | undefined) ?? {}

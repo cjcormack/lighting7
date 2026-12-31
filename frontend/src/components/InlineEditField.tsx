@@ -53,6 +53,8 @@ interface InlineEditFieldProps {
    * drops what was typed.
    */
   commitOnUnmount?: boolean
+  /** False where the host draws a commit in `value` at once, so what was typed need not stand in for it. */
+  holdCommit?: boolean
 }
 
 /**
@@ -83,6 +85,7 @@ export function InlineEditField({
   multiline = false,
   rows = 3,
   commitOnUnmount = false,
+  holdCommit = true,
 }: InlineEditFieldProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
@@ -132,15 +135,21 @@ export function InlineEditField({
     setEditing(true)
   }
 
+  /** The edit is over: a commit can unmount the field before it draws again, which would commit it twice. */
+  const close = () => {
+    unmountCommit.current = null
+    setEditing(false)
+  }
+
   const cancel = () => {
     setDraft(value)
     setInvalid(false)
-    setEditing(false)
+    close()
   }
 
   const commit = (via: 'enter' | 'blur') => {
     if (draft === opened.current) {
-      setEditing(false)
+      close()
       return
     }
     if (onCommit(draft) === false) {
@@ -153,9 +162,9 @@ export function InlineEditField({
       }
       return
     }
-    holdPending(draft)
+    if (holdCommit) holdPending(draft)
     setInvalid(false)
-    setEditing(false)
+    close()
   }
 
   if (editing) {

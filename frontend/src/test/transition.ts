@@ -1,6 +1,13 @@
+import type { TransitionLane } from '@/api/cuesApi'
 import type { CueTransition, TransitionTimes } from '@/api/transitionApi'
 
 const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', ...over })
+
+/** The lanes [transitionRead]'s cue stores. */
+export const TRANSITION_LANES: TransitionLane[] = [
+  { kind: 'UP', target: { type: 'group', key: 'front' }, startMs: 2_000 },
+  { kind: 'POSITION', startMs: 1_000 },
+]
 
 /**
  * The transition into entry 102 from 101 on a 5s fade: the front up on its own lane with one head apart,

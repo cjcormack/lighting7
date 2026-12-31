@@ -1,5 +1,5 @@
 import type { CueStackCueEntry, StackMoveInDarkPlan } from './cueStacksApi'
-import type { Cue, CueAdHocFx, CueCookedResponse, CueTarget } from './cuesApi'
+import type { Cue, CueAdHocFx, CueCookedResponse, CueTarget, TransitionKind, TransitionLane } from './cuesApi'
 import type { SceneryState } from './sceneryApi'
 
 /**
@@ -122,6 +122,8 @@ export interface TimelineCueSnapshot {
   attributeAssignments?: Record<string, unknown>[]
   /** The cue's transition lanes; absent from an older desk. */
   transition?: Record<string, unknown>[]
+  /** The cue's fade, null for a snap; absent from an older desk. */
+  fadeDurationMs?: number | null
 }
 
 /** A rig cell as a state copy names it: a cue, and the fixture, head or group (lighting7 timeline-rig plan §3.3). */
@@ -188,6 +190,19 @@ export type TimelineEditOp =
   /** The target's own rows in a cue taken away for [families], all by default (*Clear own rows*). */
   | { op: 'stateClear'; cueId: number; target: CueTarget; families?: string[] | null }
 
+/** A lane and the fields of it to write, null to clear one. */
+export type TransitionLaneEdit = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt'> & { kind: TransitionKind; target?: CueTarget }
+
+/**
+ * An edit of a cue's transition, which the Transition tab makes and the Timeline never does. A lane of `transitionSet` is
+ * written field by field, null clearing one. `transitionStretch` scales every lane and the fade so that going from
+ * [fromEntryId], else the entry above, takes [toMs].
+ */
+export type TransitionEditOp =
+  | { op: 'transitionSet'; cueId: number; lanes: TransitionLaneEdit[]; entryId?: number; fromEntryId?: number | null }
+  | { op: 'transitionClear'; cueId: number; kind?: TransitionKind; target?: CueTarget; entryId?: number; fromEntryId?: number | null }
+  | { op: 'transitionStretch'; cueId: number; toMs: number; entryId?: number; fromEntryId?: number | null }
+
 /** What one `stateCopy` did, for its toast. */
 export interface TimelineStateOutcome {
   /** The op's index in the batch. */
@@ -221,6 +236,8 @@ export interface TimelineEditResponse {
   states?: TimelineStateOutcome[]
   /** Each `layerPress`'s arm, and a value palette's heads left out (palette-references plan D14). */
   presses?: { op: number; action: 'applied' | 'removed'; omitted?: string[]; notCovered?: string[] }[]
+  /** On a dry run, how long each transition its ops name would take. */
+  transitions?: { cueId: number; entryId: number; fromEntryId?: number | null; lengthMs: number }[]
   /** What the changed cues hold now; absent for a dry run, a batch that changed nothing, and where the desk could not read it back. */
   after?: StackCues | null
 }

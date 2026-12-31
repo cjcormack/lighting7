@@ -162,6 +162,22 @@ private class TransitionReader(
             cueContent(state, cueId, data, intensity, darkSettings[cueId] ?: CueMoveInDarkSettings.DEFAULT, cooked.cook(cueId)!!)
         }
 
+        private val staticPlan: List<MoveInDarkPlanner.StaticEntry> by lazy {
+            val byEntry = entries.associateBy { it.id.value }
+            val lengths by lazy { stackTransitions(state, ordered, stack.loop, entries.associate { it.cueId!! to it.cue!! }) }
+            MoveInDarkPlanner.staticPlan(
+                MoveInDarkPlanner.StaticInput(
+                    settings = stack.moveInDarkSettings,
+                    ordered = ordered,
+                    loop = stack.loop,
+                    heads = intensity,
+                    content = ::contentOf,
+                    followMs = { id -> byEntry.getValue(id).let { entry -> entry.autoAdvanceDelay?.toMillis()?.takeIf { entry.autoAdvance } } },
+                    fadeMs = { id -> lengths[id]?.lengthMs ?: byEntry.getValue(id).cue!!.fadeDuration?.toMillis() ?: 0L },
+                ),
+            )
+        }
+
         // ─── Move in dark ────────────────────────────────────────────────────────────────────
 
         /** Attributes a dark head already has when the GO comes, by head. */
@@ -205,7 +221,7 @@ private class TransitionReader(
                     return levels.maxOfOrNull { it.times.slot.endMs } ?: fadeMs
                 }
                 spans = after.values.groupBy { move ->
-                    DarkSpan(darkAt(move.head) + move.delay.toMillis(), move.time.toMillis(), move.targetEntryId, move.rows.mapTo(sortedSetOf()) { MoveInDarkPlanner.familyOf(it) })
+                    DarkSpan(darkAt(move.head) + move.delay.toMillis(), move.time.toMillis(), move.targetEntryId, move.rows.mapTo(sortedSetOf()) { MoveInDarkPlanner.familyOf(it) }, move.head in tooQuick(move.targetEntryId))
                 }.map { (span, moves) ->
                     val target = entries.first { it.id.value == span.entryId }
                     TransitionDarkDto(
@@ -215,6 +231,7 @@ private class TransitionReader(
                         timeMs = span.timeMs,
                         forEntryId = span.entryId,
                         forLabel = cueGoLabel(target, target.cue!!),
+                        tooQuick = span.tooQuick,
                     )
                 }.sortedBy { it.startMs }
             }
@@ -237,22 +254,12 @@ private class TransitionReader(
         private fun tooQuick(): Set<String> {
             if (from == null || !from.autoAdvance || from.autoAdvanceDelay == null) return emptySet()
             if (entryAbove(ordered, entries.indexOf(to), stack.loop)?.entryId != from.id.value) return emptySet()
-            val byEntry = entries.associateBy { it.id.value }
-            val lengths by lazy { stackTransitions(state, ordered, stack.loop, entries.associate { it.cueId!! to it.cue!! }) }
-            val plan = MoveInDarkPlanner.staticPlan(
-                MoveInDarkPlanner.StaticInput(
-                    settings = stack.moveInDarkSettings,
-                    ordered = ordered,
-                    loop = stack.loop,
-                    heads = intensity,
-                    content = ::contentOf,
-                    followMs = { id -> byEntry.getValue(id).let { entry -> entry.autoAdvanceDelay?.toMillis()?.takeIf { entry.autoAdvance } } },
-                    fadeMs = { id -> lengths[id]?.lengthMs ?: byEntry.getValue(id).cue!!.fadeDuration?.toMillis() ?: 0L },
-                ),
-            )
-            return plan.first { it.entryId == to.id.value }.live
-                .filter { it.reason == MoveInDarkPlanner.LiveReason.TOO_QUICK }.mapTo(HashSet()) { it.head }
+            return tooQuick(to.id.value)
         }
+
+        /** The heads a follow gives no time to move in the dark for [entryId], as the stack's list is stored. */
+        private fun tooQuick(entryId: Int): Set<String> = staticPlan.first { it.entryId == entryId }.live
+            .filter { it.reason == MoveInDarkPlanner.LiveReason.TOO_QUICK }.mapTo(HashSet()) { it.head }
 
         // ─── Effects ─────────────────────────────────────────────────────────────────────────
 
@@ -548,7 +555,7 @@ private class TransitionReader(
 
 private class StrobeChange(val how: TransitionHow, val atMs: Long?)
 
-private data class DarkSpan(val startMs: Long, val timeMs: Long, val entryId: Int, val families: Set<AttributeFamily>)
+private data class DarkSpan(val startMs: Long, val timeMs: Long, val entryId: Int, val families: Set<AttributeFamily>, val tooQuick: Boolean)
 
 @Resource("/transition")
 internal data class CueStackTransitionResource(val parent: ProjectCueStackResource, val entryId: Int, val fromEntryId: Int? = null)
@@ -678,4 +685,6 @@ internal data class TransitionDarkDto(
     val timeMs: Long,
     val forEntryId: Int,
     val forLabel: String,
+    /** A follow fires that cue before the heads are there, so its GO lands them. */
+    val tooQuick: Boolean = false,
 )

@@ -496,6 +496,7 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
         for ((followMs, how) in listOf(3_500L to TransitionHow.AT_GO, 4_000L to TransitionHow.IN_PLACE)) {
             val (stack, entries) = seedStack(*cues(followMs), dark = true)
             assertEquals(how, client.transition(stack, entries[2]).kind(TransitionKind.POSITION).rows.single().changes.single().how, "$followMs ms")
+            assertEquals(how == TransitionHow.AT_GO, client.transition(stack, entries[1]).dark.single().tooQuick, "the cue that takes it out says so, at $followMs ms")
         }
     }
 

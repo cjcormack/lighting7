@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-TRANSITION-EDIT`](#fu-manual-transition-edit) | on a touch screen a bar and each of its ends can be taken with a finger, and the next GO plays the lane where it was put | [Cue transitions](cue-transitions-plan.md) S5, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-TAB`](#fu-manual-transition-tab) | the Transition tab of a real cue shows what the eye sees on its GO | [Cue transitions](cue-transitions-plan.md) S4, 2026-12-30 |
 | [`FU-MANUAL-LANES`](#fu-manual-lanes) | a cue whose front light goes out in 2 s while the back light comes up over 6 s does that on the rig, and its progress bar lasts 6 s | [Cue transitions](cue-transitions-plan.md) S3, 2026-12-30 |
 | [`FU-MANUAL-GO-DURING-FADE`](#fu-manual-go-during-fade) | GO twice quickly through two 5 s fades: no light, colour or head jumps, a chase shrinks from where it stood, and BACK half way goes back from there | [Cue transitions](cue-transitions-plan.md) S2, 2026-12-30 |
@@ -204,6 +205,24 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-TRANSITION-EDIT`
+
+**What it proves**: lanes can be edited by touch, and the rig plays the edit.
+
+**Why it is here**: the tests drive the pointer's events; only a finger shows whether a short bar and its ends are big enough to take.
+
+**Test**, on the desk's touch screen or a full-screen iPad, unlocked, with a cue of the show that changes level and colour:
+
+1. Open its *Transition* tab. **Drag the Colour bar to start 2 s late, then drag its right end in.** The page does not scroll under the
+   finger, and the bar follows it.
+2. **Drag from a lane's name, up and down.** The tab scrolls.
+3. **GO BACK, GO.** The colour starts 2 s after the light. ⌘Z twice, GO BACK, GO: it starts with it.
+4. **On a phone, open the same tab.** The bars do not drag, and the fields under them set the same times.
+
+10 minutes.
 
 ---
 

@@ -952,17 +952,27 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   choice in its *Add event*: `ui-stage-views.md`), and **Cue** the
   notes, the speed masters, script hooks (`CueTriggerEditor`) and the busk-page append
   (`editor/CueTab.tsx`).
-- **Transition reads what a GO to the cue does and when** (`editor/CueTransitionTab.tsx`; cue-transitions plan D9). Time runs
+- **Transition says what a GO to the cue does and when, and times it** (`editor/CueTransitionTab.tsx`; cue-transitions plan D9). Time runs
   across and lanes down: a row per kind that changes or has a lane, its groups and fixtures under it, then scenery and Move in dark,
-  which keep times of their own. All of it is the desk's (`useCueTransitionQuery`, `GET …/transition`), never composed here;
+  which keep times of their own. What moves is the desk's (`useCueTransitionQuery`, `GET …/transition`), never composed here;
   `lib/transition/` turns times to places (`transition.ts`) and the read to rows (`rows.ts`), and curves are `easing.ts`'s.
   A bar is solid where a lane of exactly that sets it, dashed where it takes a wider lane's or the cue's, as a stored FX lane does until FX lanes play; a press on a lane says
   its times and where each comes from. *From* is the cue above, or another of the stack, held in this
   editor and never stored. The playhead (a `slider`: press, drag, ← →, ⇧ for a second) reads every lane at its time and leaves
   Space to the GO. It follows the desk's GO (`serverFade`) while that GO is to this entry and takes as long as the transition
   drawn: the frames do not say which cue it went from. It stops at the end, or where another GO or a stop cut it short.
-  Colours are the `--transition-*` tokens, light and dark. A cue open from no stack lists its stored lanes, with no *from*. The lock changes nothing, since the tab
-  writes nothing.
+  Colours are the `--transition-*` tokens, light and dark. A cue open from no stack lists its stored lanes, with no *from*.
+  - **Editing.** A drag of a bar moves its start, of its left edge its start with the end kept, of its right edge its time; fields under the lanes
+    type the same, and pick a curve and when settings change. An edit of a lane that inherits gives it one of its own; an emptied field or
+    *Use the cue’s* (Delete) gives it back. ⇧ or ⌘ and a press selects several, which move by as much each, though a lane that
+    already follows another selected one, and would go where that goes, is left to follow it. ← → move by 0.1 s, ⇧ by 1 s, ⌥ the end. Bars snap to 0.1 s, to a still bar's
+    ends, the follow and the fade within 6 px, and to nothing under ⌥. *Stretch all to* scales every lane and the cue's fade. FX lanes, scenery
+    and Move in dark are read only.
+  - **Drawing.** `drawnWith` (`lib/transition/edit.ts`) puts the cue's lanes, unsaved ones and a drag's draft included, over the desk's read by
+    the desk's own rule, so what inherits moves with its lane; the desk's next read settles it. A gesture keeps the read it began on
+    until it ends, so another window's edit moves no bar under the pointer. It writes once, on release or key up (`useTransitionEdits`).
+  - **Warnings:** a follow that fires before the last lane ends, and a head the follow leaves too little time to move in the dark (`tooQuick`).
+  - **Locked**, or with saves paused, it reads; a drag, a key or a press on a field asks to unlock. On a phone bars do not drag, and the fields do the editing.
 - **Speed masters** (`editor/CueSpeedMasters.tsx`, venue-visit plan S16, D20) are the masters the cue
   sets on every GO into it and every press of it — never a reload — each a row of master · BPM · ×
   under *+ Master*, which adds the lowest master the cue does not set at its stored tempo, a follower
@@ -1123,7 +1133,8 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   …/timeline/edit` (`useEditCueStackTimelineMutation`), sent through `useTimelineEdits`, which draws it
   at once and saves it behind the screen ([ui-saving.md](ui-saving.md)): nothing
   reaches the stage, and **the desk makes each request a History entry of its own** (timeline-rig plan
-  D23), never merged with another. The mutation reads the answer's `X-History-Entry` into `requestId`
+  D23), merged only with others of one gesture id, which the Transition tab's arrow taps send and
+  the Timeline does not. The mutation reads the answer's `X-History-Entry` into `requestId`
   (per response, so two gestures in flight cannot take each other's), and the toast's *Undo* is
   `entryUndoAction` on it: the History's undo of that entry, with its lock question, conflicts and
   redo. ⌘Z is the desk's (`HistoryHost`); the Timeline claims it no more and keeps no Undo of its

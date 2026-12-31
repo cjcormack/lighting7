@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { configureStore } from '@reduxjs/toolkit'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Children, createRef, isValidElement } from 'react'
 import { Provider } from 'react-redux'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TransitionEditOp } from '@/api/stackTimelineApi'
 import type { CueTransition } from '@/api/transitionApi'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import { cueRow, markerRow, stackRow } from '@/test/cueEntries'
-import { transitionRead } from '@/test/transition'
+import { TRANSITION_LANES, transitionRead } from '@/test/transition'
 
 let READ: CueTransition | undefined
 let STACK: CueStack
@@ -18,12 +20,36 @@ vi.mock('@/store/cueStacks', () => ({
     return { currentData: READ, isError: false }
   },
   useProjectCueStackListQuery: () => ({ data: [STACK] }),
+  useEditCueStackTimelineMutation: () => [
+    (args: { ops: TransitionEditOp[]; gesture?: string }) => {
+      sent.push(args)
+      return { unwrap: () => answer() }
+    },
+  ],
 }))
+const sent: { ops: TransitionEditOp[]; gesture?: string }[] = []
+let answer: () => Promise<unknown>
+vi.mock('@/store/stackCues', () => ({ landStackCues: vi.fn(), openCuesOf: () => [2] }))
+vi.mock('@/store/cues', () => ({ fetchLatestCue: async () => undefined }))
+vi.mock('./editorIsolation', () => ({ useRefusedEditKeys: () => null }))
+vi.mock('@/store/restApi', () => ({ trackHistoryWrites: () => ({ stop: () => [] }) }))
+vi.mock('@/store/errorToastMiddleware', () => ({ SILENT_CODES: new Set(), ignoreReportedError: () => {} }))
+vi.mock('@/components/history/historyActions', () => ({ onHistoryMoved: () => () => {}, sayNoEntry: () => {}, undoSavedRequests: async () => {} }))
+const notSaved = vi.hoisted(() => vi.fn())
+vi.mock('@/components/saves/notSaved', () => ({ sayNotSaved: notSaved, sayNotSentAgain: () => {} }))
+const openUnlock = vi.hoisted(() => vi.fn())
+vi.mock('@/components/runner/cueActionDialogs', () => ({ useCueActionDialogs: () => ({ openUnlock, local: null }) }))
+let PHONE = false
+vi.mock('@/hooks/usePhone', () => ({ usePhone: () => PHONE }))
 vi.mock('@/store/stageElements', () => ({ useStageElementListQuery: () => ({ data: [] }) }))
+const labelIn = (children: React.ReactNode): string | undefined =>
+  Children.toArray(children)
+    .map((child) => (isValidElement<{ 'aria-label'?: string }>(child) ? child.props['aria-label'] : undefined))
+    .find((label) => label != null)
 // Radix's Select opens on pointer capture, which jsdom lacks: a native select stands for the menu.
 vi.mock('@/components/ui/select', () => ({
   Select: ({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: React.ReactNode }) => (
-    <select aria-label="From cue" value={value} onChange={(e) => onValueChange(e.target.value)}>
+    <select aria-label={labelIn(children)} value={value} onChange={(e) => onValueChange(e.target.value)}>
       {children}
     </select>
   ),
@@ -34,19 +60,27 @@ vi.mock('@/components/ui/select', () => ({
 }))
 
 import { applyServerRunState, runnerSlice } from '@/store/runnerSlice'
+import { sentValues } from '@/lib/saveQueue/sentValues'
 import { CueTransitionTab } from './CueTransitionTab'
 
 const makeCue = (over: Partial<Cue> = {}): Cue =>
-  ({ id: 2, name: 'Ballroom', cueStackId: 7, entryId: 102, fadeDurationMs: 5_000, fadeCurve: 'LINEAR', layers: [], adHocFx: [], ...over }) as unknown as Cue
+  ({ id: 2, name: 'Ballroom', cueStackId: 7, entryId: 102, fadeDurationMs: 5_000, fadeCurve: 'LINEAR', layers: [], adHocFx: [], transition: TRANSITION_LANES, ...over }) as unknown as Cue
 
-function draw(cue = makeCue()) {
+interface Gate {
+  readOnlyReason?: string | null
+  onRequestUnlock?: () => void
+}
+const region = createRef<HTMLElement>()
+
+function draw(cue = makeCue(), { readOnlyReason = null, onRequestUnlock }: Gate = {}) {
   const store = configureStore({ reducer: { runner: runnerSlice.reducer } })
-  const view = render(
+  const tab = () => (
     <Provider store={store}>
-      <CueTransitionTab cue={cue} projectId={1} />
-    </Provider>,
+      <CueTransitionTab cue={cue} projectId={1} readOnlyReason={readOnlyReason} region={region} onRequestUnlock={onRequestUnlock} />
+    </Provider>
   )
-  return { ...view, store }
+  const view = render(tab())
+  return { ...view, store, again: () => view.rerender(tab()) }
 }
 
 const lane = (id: string) => document.querySelector<HTMLElement>(`[data-lane="${id}"]`)!
@@ -57,6 +91,12 @@ const FRONT = 'UP|group|front'
 
 beforeEach(() => {
   asked.mockReset()
+  notSaved.mockReset()
+  openUnlock.mockReset()
+  sent.length = 0
+  answer = async () => ({ changed: [2], released: [], before: [], edited: [] })
+  sentValues.reset()
+  PHONE = false
   READ = transitionRead()
   STACK = stackRow({ id: 7, cues: [cueRow(1), cueRow(2), markerRow(150), cueRow(3)] })
 })
@@ -73,7 +113,7 @@ describe('CueTransitionTab', () => {
   it('draws a stored FX lane dashed while it plays on the cue’s own times', () => {
     const read = transitionRead()
     READ = { ...read, kinds: read.kinds.map((k) => (k.kind === 'FX_IN' ? { ...k, own: true } : k)) }
-    draw()
+    draw(makeCue({ transition: [...TRANSITION_LANES, { kind: 'FX_IN', timeMs: 1_000 }] }))
     expect(lane('FX_IN').querySelector('[data-lane-bar]')).toHaveAttribute('data-lane-bar', 'inherits')
     fireEvent.click(lane('FX_IN').querySelector('button')!)
     expect(document.querySelector('[data-lane-readout]')).toHaveTextContent('Time · the cue5s')
@@ -114,7 +154,7 @@ describe('CueTransitionTab', () => {
   it('a press on a lane says its times and where each comes from', () => {
     draw()
     fireEvent.click(lane(FRONT).querySelector('button')!)
-    const readOut = document.querySelector('[data-lane-readout]')!
+    const readOut = document.querySelector('[data-lane-fields]')!
     expect(readOut).toHaveTextContent('Start · set here2s')
     expect(readOut).toHaveTextContent('Time · the cue5s')
   })
@@ -199,5 +239,346 @@ describe('CueTransitionTab', () => {
     expect(screen.getByText('1s – 6s')).toBeInTheDocument()
     expect(screen.queryByLabelText('From cue')).toBeNull()
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  describe('editing', () => {
+    const WIDTH = 1_000
+    const COLOUR = 'COLOUR|fixture|hex-1'
+    const front = { type: 'group', key: 'front' }
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: WIDTH } as DOMRect)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    const span = () => Number(slider().getAttribute('aria-valuemax'))
+    const bar = (id: string) => lane(id).querySelector<HTMLElement>('[data-lane-bar]')!
+    const name = (id: string) => lane(id).querySelector('button')!
+    const startOf = (id: string) => Math.round((parseFloat(bar(id).style.left) / 100) * span())
+    const lengthOf = (id: string) => Math.round((parseFloat(bar(id).style.width) / 100) * span())
+    const press = (el: Element, over: object = {}) => fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: 100, ...over })
+    const move = (el: Element, ms: number, over: object = {}) => fireEvent.pointerMove(el, { pointerId: 1, clientX: 100 + (ms / span()) * WIDTH, ...over })
+    const release = (el: Element) => fireEvent.pointerUp(el, { pointerId: 1 })
+    const ops = () => sent.flatMap((s) => s.ops)
+    const isSent = (n: number) => waitFor(() => expect(sent).toHaveLength(n))
+
+    it('a drag draws as it goes and writes once, on release', async () => {
+      draw()
+      press(bar(COLOUR))
+      move(bar(COLOUR), 700)
+      move(bar(COLOUR), 1_530)
+      expect(startOf(COLOUR)).toBe(1_500)
+      expect(sent).toHaveLength(0)
+      release(bar(COLOUR))
+      await isSent(1)
+      expect(ops()).toEqual([{ op: 'transitionSet', cueId: 2, lanes: [{ kind: 'COLOUR', target: { type: 'fixture', key: 'hex-1' }, startMs: 1_500 }] }])
+      expect(startOf(COLOUR)).toBe(1_500)
+      expect(bar(COLOUR)).toHaveAttribute('data-lane-bar', 'own')
+    })
+
+    it('an end sets the time alone, and a start both', async () => {
+      draw()
+      const edge = (which: string) => bar(FRONT).querySelector(`[data-bar-edge="${which}"]`)!
+      press(edge('end'))
+      move(edge('end'), -1_000)
+      release(edge('end'))
+      await isSent(1)
+      press(edge('start'))
+      move(edge('start'), 1_500)
+      release(edge('start'))
+      await isSent(2)
+      expect(ops().map((op) => (op as { lanes: unknown[] }).lanes[0])).toEqual([
+        { kind: 'UP', target: front, timeMs: 4_000 },
+        { kind: 'UP', target: front, startMs: 3_500, timeMs: 2_500 },
+      ])
+    })
+
+    it('a press that goes nowhere selects, and writes nothing', () => {
+      draw()
+      press(bar(FRONT))
+      move(bar(FRONT), 10)
+      release(bar(FRONT))
+      expect(name(FRONT)).toHaveAttribute('aria-pressed', 'true')
+      expect(sent).toHaveLength(0)
+    })
+
+    it('a drag the browser takes away writes nothing and goes back', () => {
+      draw()
+      press(bar(COLOUR))
+      move(bar(COLOUR), 1_000)
+      fireEvent.pointerCancel(bar(COLOUR), { pointerId: 1 })
+      expect(startOf(COLOUR)).toBe(0)
+      release(bar(COLOUR))
+      expect(sent).toHaveLength(0)
+    })
+
+    it('snaps to another bar within reach, and to nothing under ⌥', async () => {
+      draw()
+      press(bar(COLOUR))
+      move(bar(COLOUR), 1_960)
+      expect(startOf(COLOUR)).toBe(2_000)
+      move(bar(COLOUR), 1_963, { altKey: true })
+      expect(startOf(COLOUR)).toBe(1_960)
+      release(bar(COLOUR))
+      await isSent(1)
+    })
+
+    it('grows the scale while a bar goes past its end, and keeps it from shrinking', () => {
+      draw()
+      const before = span()
+      press(bar(COLOUR))
+      fireEvent.pointerMove(bar(COLOUR), { pointerId: 1, clientX: 100 + WIDTH })
+      expect(span()).toBeGreaterThan(before)
+      fireEvent.pointerMove(bar(COLOUR), { pointerId: 1, clientX: 110 })
+      expect(span()).toBe(before)
+      fireEvent.pointerCancel(bar(COLOUR))
+    })
+
+    it('another window’s edit does not move a bar under the pointer', () => {
+      const { again } = draw()
+      press(bar(COLOUR))
+      move(bar(COLOUR), 1_000)
+      READ = transitionRead({ fadeMs: 9_000, lengthMs: 20_000 })
+      again()
+      expect(startOf(COLOUR)).toBe(1_000)
+      expect(lengthOf(COLOUR)).toBe(5_000)
+      fireEvent.pointerCancel(bar(COLOUR))
+    })
+
+    it('several lanes move together, in one write', async () => {
+      draw()
+      fireEvent.click(name(FRONT))
+      fireEvent.click(name('POSITION'), { shiftKey: true })
+      press(bar(FRONT))
+      move(bar(FRONT), 500)
+      release(bar(FRONT))
+      await isSent(1)
+      expect(ops()).toEqual([
+        {
+          op: 'transitionSet',
+          cueId: 2,
+          lanes: [
+            { kind: 'UP', target: front, startMs: 2_500 },
+            { kind: 'POSITION', startMs: 1_500 },
+          ],
+        },
+      ])
+    })
+
+    it('the arrows move the selected lane, ⇧ by a second and ⌥ its end, a held key in one write', async () => {
+      draw()
+      const button = name(FRONT)
+      const key = (key: string, over: object = {}) => fireEvent.keyDown(button, { key, ...over })
+      key('ArrowRight')
+      key('ArrowRight')
+      key('ArrowRight', { shiftKey: true })
+      expect(startOf(FRONT)).toBe(3_200)
+      expect(sent).toHaveLength(0)
+      fireEvent.keyUp(button, { key: 'ArrowRight' })
+      await isSent(1)
+      key('ArrowLeft', { altKey: true })
+      fireEvent.keyUp(button, { key: 'ArrowLeft' })
+      await isSent(2)
+      expect(ops().map((op) => (op as { lanes: unknown[] }).lanes[0])).toEqual([
+        { kind: 'UP', target: front, startMs: 3_200 },
+        { kind: 'UP', target: front, timeMs: 4_900 },
+      ])
+    })
+
+    it('taps close together are one gesture', async () => {
+      draw()
+      for (let i = 0; i < 2; i++) {
+        fireEvent.keyDown(name(FRONT), { key: 'ArrowRight' })
+        fireEvent.keyUp(name(FRONT), { key: 'ArrowRight' })
+      }
+      await isSent(2)
+      expect(sent[0].gesture).toBeTruthy()
+      expect(sent[1].gesture).toBe(sent[0].gesture)
+    })
+
+    it('Delete gives the lane back to the cue, and Space is the GO’s', async () => {
+      draw()
+      expect(fireEvent.keyDown(name(FRONT), { key: ' ' })).toBe(true)
+      expect(fireEvent.keyDown(name(FRONT), { key: 'Backspace' })).toBe(false)
+      await isSent(1)
+      expect(ops()).toEqual([{ op: 'transitionClear', cueId: 2, kind: 'UP', target: front }])
+      expect(startOf(FRONT)).toBe(0)
+      expect(bar(FRONT)).toHaveAttribute('data-lane-bar', 'inherits')
+      expect(screen.getByRole('button', { name: 'Use the cue’s' })).toBeDisabled()
+    })
+
+    it('Delete, or Use the cue’s, drops a key or bar still held', async () => {
+      draw()
+      fireEvent.keyDown(name(FRONT), { key: 'ArrowRight' })
+      fireEvent.keyDown(name(FRONT), { key: 'Delete' })
+      fireEvent.keyUp(name(FRONT), { key: 'ArrowRight' })
+      expect(startOf(FRONT)).toBe(0)
+
+      fireEvent.click(name('POSITION'))
+      press(bar('POSITION'))
+      move(bar('POSITION'), 500)
+      fireEvent.click(screen.getByRole('button', { name: 'Use the cue’s' }))
+      move(bar(FRONT), 900)
+      release(bar(FRONT))
+      await isSent(2)
+      await act(async () => {})
+      expect(ops()).toEqual([
+        { op: 'transitionClear', cueId: 2, kind: 'UP', target: front },
+        { op: 'transitionClear', cueId: 2, kind: 'POSITION' },
+      ])
+    })
+
+    it('a field or a stretch comes after the key still held', async () => {
+      draw()
+      fireEvent.keyDown(name(FRONT), { key: 'ArrowRight' })
+      fireEvent.change(screen.getByLabelText('Lane curve'), { target: { value: 'SINE_IN' } })
+      fireEvent.keyUp(name(FRONT), { key: 'ArrowRight' })
+      await isSent(2)
+      fireEvent.keyDown(name(FRONT), { key: 'ArrowRight' })
+      fireEvent.click(screen.getByRole('button', { name: /^Stretch all to/ }))
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: '1200' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      fireEvent.keyUp(name(FRONT), { key: 'ArrowRight' })
+      await isSent(4)
+      expect(ops().map((op) => op.op)).toEqual(['transitionSet', 'transitionSet', 'transitionSet', 'transitionStretch'])
+      expect(ops()[1]).toMatchObject({ lanes: [{ kind: 'UP', target: front, curve: 'SINE_IN' }] })
+    })
+
+    it('writes a lane that a drag holds still beside one it moves, as it was drawn', async () => {
+      const lanes = [{ kind: 'UP' as const, target: { type: 'group' as const, key: 'front' }, timeMs: 100 }, { kind: 'UP' as const, startMs: 0 }]
+      draw(makeCue({ transition: lanes }))
+      fireEvent.click(name('UP'))
+      fireEvent.click(name(FRONT), { shiftKey: true })
+      const edge = bar('UP').querySelector('[data-bar-edge="start"]')!
+      press(edge)
+      move(edge, 3_000)
+      expect([startOf('UP'), startOf(FRONT)]).toEqual([3_000, 0])
+      release(edge)
+      await isSent(1)
+      expect([startOf('UP'), startOf(FRONT)]).toEqual([3_000, 0])
+    })
+
+    it('an emptied time is the wider lane’s at once, also where it is the same', async () => {
+      draw(makeCue({ transition: [{ kind: 'UP', target: { type: 'group', key: 'front' }, startMs: 2_000, timeMs: 5_000 }] }))
+      fireEvent.click(name(FRONT))
+      fireEvent.click(screen.getByRole('button', { name: /^Lane time/ }))
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } })
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+      const field = screen.getByRole('button', { name: /^Lane time/ })
+      expect(field).toHaveTextContent('5s')
+      fireEvent.click(field)
+      expect(screen.getByRole('textbox')).toHaveValue('5s')
+      await isSent(1)
+      expect(ops()).toEqual([{ op: 'transitionSet', cueId: 2, lanes: [{ kind: 'UP', target: front, timeMs: null }] }])
+    })
+
+    it('a dash gives several lanes that differ back to the wider ones', async () => {
+      draw()
+      fireEvent.click(name(FRONT))
+      fireEvent.click(name('POSITION'), { shiftKey: true })
+      const field = screen.getByRole('button', { name: /^Lane start/ })
+      expect(field).toHaveTextContent('Mixed')
+      expect(field).toHaveAttribute('title', 'Seconds. A dash takes the wider lanes’.')
+      fireEvent.click(field)
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '-' } })
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+      await isSent(1)
+      expect(ops()).toEqual([
+        {
+          op: 'transitionSet',
+          cueId: 2,
+          lanes: [
+            { kind: 'UP', target: front, startMs: null },
+            { kind: 'POSITION', startMs: null },
+          ],
+        },
+      ])
+    })
+
+    it('types each field, and picks a curve', async () => {
+      draw()
+      fireEvent.click(name(COLOUR))
+      const type = (field: RegExp, text: string) => {
+        fireEvent.click(screen.getByRole('button', { name: field }))
+        const input = screen.getByRole('textbox')
+        fireEvent.change(input, { target: { value: text } })
+        fireEvent.keyDown(input, { key: 'Enter' })
+      }
+      type(/^Lane start/, '1.5')
+      type(/^Lane time/, '250ms')
+      fireEvent.change(screen.getByLabelText('Lane curve'), { target: { value: 'SINE_IN' } })
+      fireEvent.change(screen.getByLabelText('Lane settings change'), { target: { value: 'END' } })
+      await isSent(4)
+      const lane = { kind: 'COLOUR', target: { type: 'fixture', key: 'hex-1' } }
+      expect(ops().map((op) => (op as { lanes: unknown[] }).lanes[0])).toEqual([
+        { ...lane, startMs: 1_500 },
+        { ...lane, timeMs: 250 },
+        { ...lane, curve: 'SINE_IN' },
+        { ...lane, settingsAt: 'END' },
+      ])
+      expect(document.querySelector('[data-lane-fields]')).toHaveTextContent('Start · set here')
+    })
+
+    it('a refused edit goes back, and says so', async () => {
+      answer = () => Promise.reject({ status: 400, data: { problems: [{ op: 0, message: 'No' }] } })
+      draw()
+      fireEvent.keyDown(name(FRONT), { key: 'Delete' })
+      await waitFor(() => expect(notSaved).toHaveBeenCalledWith('Ballroom · Intensity up · Front', 'No'))
+      expect(startOf(FRONT)).toBe(2_000)
+    })
+
+    it('Stretch all waits for the desk, from the cue chosen', async () => {
+      let done = (_: unknown) => {}
+      answer = () => new Promise((resolve) => (done = resolve))
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: /^Stretch all to/ }))
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: '14' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await isSent(1)
+      expect(ops()).toEqual([{ op: 'transitionStretch', cueId: 2, toMs: 14_000, entryId: 102, fromEntryId: 101 }])
+      expect(screen.getByLabelText('Stretching')).toBeInTheDocument()
+      await act(async () => done({ changed: [2], released: [], before: [], edited: [] }))
+      await waitFor(() => expect(screen.queryByLabelText('Stretching')).toBeNull())
+    })
+
+    it('locked, a drag, a key or a field asks to unlock and writes nothing', () => {
+      const unlock = vi.fn()
+      draw(makeCue(), { readOnlyReason: 'The show is locked', onRequestUnlock: unlock })
+      press(bar(FRONT))
+      move(bar(FRONT), 1_000)
+      release(bar(FRONT))
+      expect(openUnlock).toHaveBeenCalledTimes(1)
+      expect(fireEvent.keyDown(name(FRONT), { key: 'ArrowRight' })).toBe(false)
+      expect(openUnlock).toHaveBeenCalledTimes(2)
+      fireEvent.click(document.querySelector('[data-lane-readout] button')!)
+      expect(openUnlock).toHaveBeenLastCalledWith(unlock)
+      expect(startOf(FRONT)).toBe(2_000)
+      expect(screen.queryByRole('button', { name: /^Stretch all to/ })).toBeNull()
+      expect(sent).toHaveLength(0)
+    })
+
+    it('on a phone a bar does not drag, and its fields are under it', () => {
+      PHONE = true
+      draw()
+      press(bar(FRONT))
+      move(bar(FRONT), 1_000)
+      release(bar(FRONT))
+      expect(startOf(FRONT)).toBe(2_000)
+      expect(screen.getByRole('button', { name: /^Lane start/ })).toBeInTheDocument()
+      expect(sent).toHaveLength(0)
+    })
+
+    it('warns of a follow before the last lane ends, and of too little dark to move in', () => {
+      const read = transitionRead({ followMs: 6_000 })
+      READ = { ...read, dark: [{ ...read.dark[0], tooQuick: true }] }
+      draw()
+      expect(screen.getAllByRole('status').map((w) => w.textContent)).toEqual([
+        'The follow at 6s fires before the last lane ends.',
+        'Spot 1 has too little time to move in the dark: the follow reaches Q3 first.',
+      ])
+      fireEvent.keyDown(name(FRONT), { key: 'ArrowLeft', shiftKey: true })
+      expect(screen.getByText('Everything lands before the follow at 6s.')).toBeInTheDocument()
+    })
   })
 })
