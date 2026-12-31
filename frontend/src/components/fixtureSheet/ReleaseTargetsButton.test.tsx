@@ -66,7 +66,7 @@ describe('ReleaseTargetsButton as the programmer’s split button', () => {
   })
 
   it('words each arm by the scope: Output refuses the cells and releases the heads', () => {
-    split({ count: 2, refused: 'Output is a read of the cook — switch to Local to set these cells' })
+    split({ count: 2, refused: 'Output is a read of the cook — switch to All to set these cells' })
     const face = screen.getByRole('button', { name: 'Release the 2 cells' })
     expect(face).toBeDisabled()
     // ⌫ is refused there, so it is not advertised.
@@ -78,8 +78,8 @@ describe('ReleaseTargetsButton as the programmer’s split button', () => {
 
   it('refuses both in a focused layer, saying why', () => {
     split(
-      { count: 2, refused: "A layer's rows cannot be cleared from here — switch to Local" },
-      'Release clears Local — focus Local first; edits here go to Warm',
+      { count: 2, refused: "A layer's rows cannot be cleared from here — switch to All" },
+      'Release takes your own values off — switch to All first; edits here go to Warm',
     )
     expect(screen.getByRole('button', { name: 'Release options' })).toBeDisabled()
   })

@@ -395,7 +395,7 @@ class ProvenanceService internal constructor(
         // *Warm Wash* rather than just "the programmer" — the same answer the cue branch below
         // gives from `cueLayerLayerWinners`. Ranks are resolved against the live layer list, and
         // `getOrNull` guards the window where the stack shrank after its slots were materialised.
-        val programmerLayers = programmerStore.layers
+        val programmerLayers = programmerStore.layers.contributing()
         val programmerLayerWinners: Map<CueAssignmentResolver.Key, ProgrammerLayer> =
             if (blind) {
                 emptyMap()
@@ -735,7 +735,7 @@ class ProvenanceService internal constructor(
             now = System.currentTimeMillis(),
             effects = activeFx().map { it to coverageKeys(it) },
             channelEntries = programmerStore.channelEntries(),
-            programmerLayers = programmerStore.layers,
+            programmerLayers = programmerStore.layers.contributing(),
         )
         val keys = fixtureKeys.map { CueAssignmentResolver.Key.fixture(it, attribute) }
         val underlying = underlyingSources(keys, read.cueLayer).associateBy { it.key }

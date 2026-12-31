@@ -65,9 +65,9 @@ export function addFxOffer(scope: ProgrammerScope | null, store: LookRowStoreVal
 
   const reason =
     scope == null || scope.kind === 'output'
-      ? 'Output is a read of everything composed together, so it owns nothing. Switch to Local for an FX on this cue, or focus a layer to put one in its look.'
+      ? 'Output is a read of everything composed together, so it owns nothing. Switch to All for an FX on this cue, or focus a layer to put one in its look.'
       : paletteFocused
-        ? 'A palette holds one thing — a value, or one FX chosen when it was made. Edit it in the palette library, switch to Local for an FX on this cue, or focus a look layer to put one in its look.'
+        ? 'A palette holds one thing — a value, or one FX chosen when it was made. Edit it in the palette library, switch to All for an FX on this cue, or focus a look layer to put one in its look.'
         : pair.targets.length === 0
           ? 'Select the heads the FX should drive first.'
           : scope.kind === 'layer'

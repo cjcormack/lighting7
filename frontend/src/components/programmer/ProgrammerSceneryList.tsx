@@ -23,7 +23,7 @@ import { useLiveScenery, useSetLookSceneryMutation } from '@/store/scenery'
 import type { LiveScenery, SceneryChange, SceneryState, SceneryWriteItem } from '@/api/sceneryApi'
 import type { StageElementDto } from '@/api/stageElementApi'
 import type { ProgrammerLayer } from '@/api/programmerWsApi'
-import { useProgrammerScope, type ProgrammerScope } from './ProgrammerScope'
+import { isOwnScope, useProgrammerScope, type ProgrammerScope } from './ProgrammerScope'
 
 // — filters ————————————————————————————————————————————————————————————————————
 
@@ -105,7 +105,7 @@ function sameSceneryState(a: SceneryState, b: SceneryState): boolean {
 // — the scope's arm ————————————————————————————————————————————————————————————————
 
 /**
- * Where a row's gesture lands, by the programmer's scope (D4): **Local** writes the programmer's own
+ * Where a row's gesture lands, by the programmer's scope (D4): **All** and **Yours** write the programmer's own
  * scenery; a focused **Look** layer writes that Look's scenery while live, through the Look's own
  * scenery `PUT`; **Output** and a focused **template** layer write nothing (a template carries no
  * scenery, stage-view D11), and each row is disabled with the reason, never hidden.
@@ -116,7 +116,7 @@ export type SceneryArm =
   | { kind: 'readOnly'; reason: string; subject: string }
 
 function armOf(scope: ProgrammerScope | null, layers: readonly ProgrammerLayer[] | undefined): SceneryArm {
-  if (scope == null || scope.kind === 'local') return { kind: 'local' }
+  if (scope == null || isOwnScope(scope)) return { kind: 'local' }
   if (scope.kind === 'output') return { kind: 'readOnly', reason: 'Output is read-only', subject: 'Output' }
   const layer = layers?.find((l) => l.layerId === scope.layerId)
   if (layer == null) return { kind: 'readOnly', reason: 'Output is read-only', subject: 'Output' }
@@ -313,7 +313,7 @@ export function useSceneryScope(projectId: number): SceneryScope {
     else if (arm.kind === 'local') programmerClearScenery(elementUuid, fade)
   }
 
-  const subject = arm.kind === 'readOnly' ? arm.subject : arm.kind === 'look' ? arm.name : `${held.size} held · Local`
+  const subject = arm.kind === 'readOnly' ? arm.subject : arm.kind === 'look' ? arm.name : `${held.size} held · Yours`
   return { arm, held, isChanged, rowOf, write, writeMany, release, subject, ready: arm.kind !== 'look' || look.ready }
 }
 

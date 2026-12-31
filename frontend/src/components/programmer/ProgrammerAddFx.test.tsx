@@ -20,7 +20,7 @@ const FOUR: PressPair = {
 }
 const wire = vi.hoisted(() => ({
   pair: null as PressPair | null,
-  scope: { kind: 'local' } as { kind: string } | null,
+  scope: { kind: 'all' } as { kind: string } | null,
   store: null as object | null,
 }))
 vi.mock('@/components/fx/selectionFxTarget', () => ({ useWindowFxPair: () => wire.pair, readProgrammerFxPair: () => wire.pair }))
@@ -89,7 +89,7 @@ afterEach(() => {
   selectionWs.last = null
   window.localStorage.removeItem(FX_PICKER_CLOSE_FLAG)
   vi.restoreAllMocks()
-  wire.scope = { kind: 'local' }
+  wire.scope = { kind: 'all' }
   wire.store = null
   resetFxEditorViewStores()
 })

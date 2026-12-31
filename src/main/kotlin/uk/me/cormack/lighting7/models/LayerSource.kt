@@ -63,6 +63,15 @@ data class LayerSourceDto(
     val name: String,
 )
 
+/** What a layer stack gives one property: its top layer there, and the value the stack cooks to. */
+@Serializable
+data class LayerValueDto(
+    val layerId: Int,
+    val layerSource: LayerSourceDto,
+    /** The canonical literal, as a stored cue assignment spells it. */
+    val value: String,
+)
+
 /**
  * The targets a layer of [source] holds: a Look's none (absolute-looks plan D1 — a Look lands whole),
  * a palette's as given. Every boundary that takes a layer from outside refuses a Look's targets

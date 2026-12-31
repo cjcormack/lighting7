@@ -1233,7 +1233,7 @@ each was:
   would close the sheet with it — then the family's own tools in its `tools` slot: the position
   cell's ***Aim…*** (venue-visit plan S13, `stage3d/PositionAimTool.tsx`), `StageAimControls` in a
   popover over the cell batch's heads, refused with the reason off the rig, in Output, in a focused
-  layer (aim writes Local) and where no head annotates its pan and tilt in degrees; then its
+  layer (aim writes your own values) and where no head annotates its pan and tilt in degrees; then its
   ***Fan…*** (venue-visit plan S12, `cells/PositionSpreadTool.tsx`), which opens Fan on Position
   in *About each position* at 0 and closes the cell's editor — no seed, since a fan starts where the heads are. The
   opener is the list container's (`PositionFanContext`): row C's popover, as the colour hand-over's
@@ -1297,7 +1297,7 @@ each was:
 
 **The label line replaced the count line** (D8). No editor says *Applying to N targets* any more,
 anywhere — `ColourCell`'s trigger `title` was the last place the sentence survived, until session 2.
-The popover form draws `EditorLabelLine` first — *4 heads · Local* on the left (the batch and the
+The popover form draws `EditorLabelLine` first — *4 heads · Yours* on the left (the batch and the
 scope, or the focused Look's name in layer scope, which no editor said before; *4 cues* / *8
 channels* / *4 fixtures* on the kit sheets, from `SheetCellProps.batchLabel` and the sheet's `noun`)
 and the column on the right — and **only the popover**: both sheet forms keep their title row, which

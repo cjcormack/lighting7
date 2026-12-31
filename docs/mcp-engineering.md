@@ -238,7 +238,8 @@ included from; the prompt book's anchors name entries. `describe_rig` lists each
 (`in: Act 1 Q14, Act 2 Q3`, or `loose` — `cuePlacesLabel`) and each stack's entries with their
 numbers and ids, and the briefing says a cue may be shared and that only `delete_cues` deletes one.
 `get_current_state`'s `cues` carry `entries`, `cue_run` the entry ids, and `cue_holds` what holds
-each live cue. The stack tools are in `docs/cue-stacks-engineering.md` §"MCP tools".
+each live cue. Its programmer entries carry `covers` `{layerId, sourceKind, sourceId, sourceName, value}`
+where an own value sits over a layer's, `value` being what the property goes back to when it is cleared. The stack tools are in `docs/cue-stacks-engineering.md` §"MCP tools".
 
 `describe_rig` and `get_current_state` both report **parked channels** — address, held value,
 and the fixture channel it drives (`ai/ParkReport.kt`, from `Fixtures.getChannelMappings`) — and
@@ -455,7 +456,10 @@ the GET route's reading (`toCueDetails`) and answers it in `create_cue`'s shapes
 `create_cue`'s arguments for the same cue — layers with targets, amount, blend and mask, values,
 ad-hoc FX with every dynamic spelled out, scenery by element uuid, events, speed masters, move in dark,
 notes, `fadeSeconds`, `fadeCurve` and `transition`, the cue's lanes (which `create_cue` takes for this) — and `entries` lists where it
-sits, each stack's entry id, number and follow. A stored value is a resolved literal, so it is answered
+sits, each stack's entry id, number and follow. `covered` lists, head by head, each own value over a layer's
+as `{targetKey, attribute, value, covers}`, `covers` as in `get_current_state`, or `{target, value}` where the
+head's value sits over its group's own one, which it goes back to first; it is beside `cue`, not in
+it, because it is no argument of `create_cue`. A stored value is a resolved literal, so it is answered
 as the grammar that lands it again on the same head (`toolValueOf`): a level or slot as `dmx:`, a
 position as `pos:` about DMX 128, a colour as its hex and emitters, a reference as `pal:{uuid}`.
 An FX's element mode is always named, a stored null as `PER_FIXTURE`, since `create_cue` fills a missing

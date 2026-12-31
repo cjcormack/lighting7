@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Filter, Grid3x3, Plus, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@ import {
   type Row,
   type RowId,
 } from '@/components/fixtures-list/rowModel'
+import { groupRowMessage, nothingOwnMessage } from '@/components/fixtures-list/ownership'
 import { buildCueRowCells } from '@/components/fixtures-list/useRowValues'
 import { applyPlannedWrite, cueCellWriters, useCellWriters } from '@/components/fixtures-list/useCellWriters'
 import { EditorContextProvider } from '@/components/programmer/EditorContext'
@@ -59,8 +61,9 @@ const ALL_COLUMNS: readonly ColumnKey[] = COLUMN_DEFS.map((d) => d.key)
  *
  * - **What it shows** is what GO lands — the cue's cook with the draft over it — each cell edged
  *   blue for one of the cue's own rows and violet for the Look that won it, the Look named on the
- *   hover. A typed value becomes an own row, which beats every layer; over a Look-won cell its hover
- *   says what it overrides. ⌫ takes the own row away and the layer shows again.
+ *   hover. A typed value becomes an own row, which beats every layer; over a Look's cell it names the
+ *   Look and its value, before and after a save. ⌫ and *Back to the Look* take the own row away and
+ *   the layer shows again.
  * - **Which rows** (D14): every head an own row or a layer reaches, in rig order, a multi-head
  *   fixture's cells under it where the cue holds them, and a **group row** for each group the cue
  *   holds an own row on — drawn and edited there, as one group row. *+ Fixtures…* adds a fixture
@@ -197,38 +200,76 @@ function CueValuesGridBody({
     [cellSelection, rowById],
   )
 
-  const commitNow = useCallback(
-    (row: Row, col: ColumnKey, commit: CellCommit) => {
-      if (isCellSelected(row.id, col)) {
-        for (const column of marqueeByColumn) writeRows(column.rows, column.col, commit)
-        return
-      }
+  /** The cells an edit from this one reaches: the marquee, else the selected rows, else its own. */
+  const reachOf = useCallback(
+    (row: Row, col: ColumnKey): readonly { col: ColumnKey; rows: readonly Row[] }[] => {
+      if (isCellSelected(row.id, col)) return marqueeByColumn
       const targetRows =
         row.kind !== 'divider' && rowSelection.isSelected(row.id)
           ? rowSelection.orderedSelected.map((id) => rowById.get(id)).filter((r): r is Row => r != null)
           : [row]
-      writeRows(targetRows, col, commit)
+      return [{ col, rows: targetRows }]
     },
-    [isCellSelected, marqueeByColumn, rowSelection, rowById, writeRows],
+    [isCellSelected, marqueeByColumn, rowSelection, rowById],
+  )
+  const commitNow = useCallback(
+    (row: Row, col: ColumnKey, commit: CellCommit) => {
+      for (const column of reachOf(row, col)) writeRows(column.rows, column.col, commit)
+    },
+    [reachOf, writeRows],
   )
   const onCellCommit = useThrottledCommit(commitNow)
 
-  const clearSelectedCells = useCallback(() => {
-    if (readOnly) return
-    for (const { col, rows: colRows } of marqueeByColumn) {
-      const plain = new Set<RowId>()
-      for (const row of colRows) {
-        if (row.kind === 'group') {
-          for (const name of groupAttributeNames(row, col)) groupWriters.clearValue(row.name, name)
-        } else if (row.kind !== 'divider') plain.add(row.id)
-      }
-      for (const outer of expandSelectionToTargets(rows, plain)) {
-        for (const { target, resolution } of resolveTargetCells(outer, col)) {
-          for (const name of resolutionAttributeNames(resolution)) writers.clearValue(target.key, name)
+  /** Every own row these cells stand for: a group row's own, and one per head and property elsewhere. */
+  const eachProperty = useCallback(
+    (
+      columns: readonly { col: ColumnKey; rows: readonly Row[] }[],
+      visit: { group: (row: GroupRow, attribute: string) => void; head: (key: string, attribute: string) => void },
+    ) => {
+      for (const { col, rows: colRows } of columns) {
+        const plain = new Set<RowId>()
+        for (const row of colRows) {
+          if (row.kind === 'group') for (const name of groupAttributeNames(row, col)) visit.group(row, name)
+          else if (row.kind !== 'divider') plain.add(row.id)
+        }
+        for (const outer of expandSelectionToTargets(rows, plain)) {
+          for (const { target, resolution } of resolveTargetCells(outer, col)) {
+            for (const name of resolutionAttributeNames(resolution)) visit.head(target.key, name)
+          }
         }
       }
-    }
-  }, [readOnly, marqueeByColumn, groupWriters, rows, writers])
+    },
+    [rows],
+  )
+
+  const clearSelectedCells = useCallback(() => {
+    if (readOnly) return
+    const layerNames = new Set<string | null>()
+    const groupNames = new Set<string>()
+    let found = false
+    eachProperty(marqueeByColumn, {
+      group: (row, name) => {
+        found = true
+        groupWriters.clearValue(row.name, name)
+      },
+      head: (key, name) => {
+        const source = store.lookup(key, name)?.source
+        if (source?.kind === 'layer') {
+          layerNames.add(source.name)
+          return
+        }
+        if (source?.targetType === 'group') {
+          groupNames.add(source.targetKey)
+          return
+        }
+        if (source) found = true
+        writers.clearValue(key, name)
+      },
+    })
+    if (found) return
+    if (groupNames.size > 0) toast.info(groupRowMessage(groupNames))
+    else if (layerNames.size > 0) toast.info(nothingOwnMessage(layerNames, 'Own'))
+  }, [readOnly, marqueeByColumn, eachProperty, groupWriters, store, writers])
 
   const batches = useMemo(
     () => new Map(marqueeByColumn.map(({ col, rows: colRows }) => [col, batchForTargets(expandRows(colRows), col)] as const)),
@@ -266,6 +307,33 @@ function CueValuesGridBody({
     firstEditableCell,
     onScrollTo: setScrollToRowId,
   })
+  /**
+   * *Back to the Look* in a cell's editor: take away the own rows that cover a layer's value — a group's,
+   * one row for all its heads, only where a layer sets every one.
+   */
+  const backToLook = useCallback(
+    (row: Row, col: ColumnKey) => {
+      const coversLayer = (key: string, name: string, group?: string) => {
+        const source = store.lookup(key, name, group)?.source
+        return source?.kind === 'own' && source.covers != null && (group != null || source.targetType === 'fixture')
+      }
+      if (!readOnly) {
+        eachProperty(reachOf(row, col), {
+          group: (groupRow, name) => {
+            const heads = buildCueRowCells(groupRow, visibleColumns)
+              .flatMap((cell) => cell.keys)
+              .filter((head) => head.attribute === name && store.lookup(head.targetKey, name, groupRow.name) != null)
+            if (heads.length > 0 && heads.every((head) => coversLayer(head.targetKey, name, groupRow.name))) groupWriters.clearValue(groupRow.name, name)
+          },
+          head: (key, name) => {
+            if (coversLayer(key, name)) writers.clearValue(key, name)
+          },
+        })
+      }
+      closeCellEditor()
+    },
+    [closeCellEditor, eachProperty, groupWriters, reachOf, readOnly, store, visibleColumns, writers],
+  )
   // An editor open as the grid closes to edits would go on offering its slider.
   useEffect(() => {
     if (readOnly) closeCellEditor()
@@ -519,6 +587,7 @@ function CueValuesGridBody({
             onToggleExpand={onToggleExpand}
             onBeginCellEdit={onBeginCellEdit}
             onCellCommit={onCellCommit}
+            onBackToLook={backToLook}
             batchFor={batchFor}
             scopeLabel={scopeLabel}
             onShowInfo={noop}

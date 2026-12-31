@@ -91,7 +91,7 @@ const KIND_LABELS: Readonly<Record<StackKind, string>> = { looks: 'Looks', palet
  * says so. *Your values* is pinned: it beats every layer and cannot be dragged.
  *
  * **⏎, the name's double click and *Edit in grid* point the Values grid at the row** — a layer's
- * scope, or Local for *Your values* — and switch to Values. *Make layer* sits on *Your values*'
+ * scope, or Yours for *Your values* — and switch to Values. *Make layer* sits on *Your values*'
  * row. A layer row's controls are the stack's own — its enable toggle, settings popover (amount,
  * blend, mask, stomp), *Detach*, *Pick up* and *Remove* — and the Note column names what a later
  * press took from it (`useReplacementNotes`). This table is the one place the programmer's stack is
@@ -176,14 +176,14 @@ export function StackTable({
 
   const focusInGrid = useCallback(
     (row: StackSheetRow) => {
-      scopeActions?.setScope(row.kind === 'LOCAL' ? { kind: 'local' } : { kind: 'layer', layerId: row.entry.layer.layerId })
+      scopeActions?.setScope(row.kind === 'LOCAL' ? { kind: 'yours' } : { kind: 'layer', layerId: row.entry.layer.layerId })
       tables?.select('values')
     },
     [scopeActions, tables],
   )
   const makeLayer = useCallback(() => {
-    // Promoting moves the Local entries into the new layer, so the grid it returns to shows Local.
-    scopeActions?.setScope({ kind: 'local' })
+    // Promoting moves your values into the new layer; All goes on showing them.
+    scopeActions?.setScope({ kind: 'all' })
     sheets.openMakeLayer()
   }, [scopeActions, sheets])
 
@@ -535,7 +535,7 @@ function PositionBadge({ position, className }: { position: number; className?: 
 }
 
 function KindBadge({ row }: { row: StackSheetRow }) {
-  const word = row.kind === 'LOCAL' ? 'Local' : row.kind === 'LOOK' ? 'Look' : 'Palette'
+  const word = row.kind === 'LOCAL' ? 'Yours' : row.kind === 'LOOK' ? 'Look' : 'Palette'
   return (
     <span className="mx-1.5">
       <Badge
@@ -603,7 +603,7 @@ function SpentBadge() {
   )
 }
 
-/** *Your values*: the row that beats every layer. A press on the name points the grid at Local. */
+/** *Your values*: the row that beats every layer. A press on the name points the grid at Yours. */
 function LocalNameCell({ compact, onFocus }: { compact: boolean; onFocus: () => void }) {
   return (
     <>

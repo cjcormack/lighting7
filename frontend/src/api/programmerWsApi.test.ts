@@ -441,6 +441,37 @@ describe('createProgrammerApi', () => {
     expect(api.entryCount()).toBe(0)
   })
 
+  const COVERING: ProgrammerEntry = { ...ENTRY, layer: { layerId: 3, layerSource: WARM, value: '90' } }
+  const clearedFrame = { type: 'programmer.entryCleared', targetType: 'fixture', targetKey: 'hex-1', attribute: 'dimmer' }
+
+  it('shows the layer’s value again on an own-connection clear', () => {
+    const { conn, frame } = fakeWsConnection()
+    const api = createProgrammerApi(conn)
+    frame(stateFrame([COVERING]))
+    frame(clearedFrame)
+    expect(api.getKeyState('hex-1', 'dimmer').entry).toMatchObject({ value: '90', owner: 'layers', layer: COVERING.layer })
+  })
+
+  it('leaves a layer’s entry standing when a clear finds nothing of the operator’s', () => {
+    const { conn, frame } = fakeWsConnection()
+    const api = createProgrammerApi(conn)
+    frame(stateFrame([{ ...COVERING, value: '90', owner: 'layers', touched: false, owners: ['layers'] }]))
+    frame(clearedFrame)
+    expect(api.getKeyState('hex-1', 'dimmer').entry?.owner).toBe('layers')
+  })
+
+  it('wakes the cell when only the value underneath, or its Look’s name, changed', () => {
+    const { conn, frame } = fakeWsConnection()
+    const api = createProgrammerApi(conn)
+    frame(stateFrame([COVERING]))
+    const dimmer = vi.fn()
+    api.subscribeToKey('hex-1', 'dimmer', dimmer)
+    frame(stateFrame([{ ...COVERING, layer: { ...COVERING.layer!, value: '120' } }]))
+    expect(dimmer).toHaveBeenCalledTimes(1)
+    frame(stateFrame([{ ...COVERING, layer: { layerId: 3, layerSource: COOL, value: '120' } }]))
+    expect(dimmer).toHaveBeenCalledTimes(2)
+  })
+
   it('empties the cache on clear-all', () => {
     const { conn, frame } = fakeWsConnection()
     const api = createProgrammerApi(conn)

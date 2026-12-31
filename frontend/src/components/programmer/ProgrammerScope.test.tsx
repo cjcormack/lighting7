@@ -9,7 +9,7 @@ import type { ProgrammerLayer } from '@/api/programmerWsApi'
  * `focusLayer`'s membership guard, and the fallback when the focused layer leaves the stack.
  *
  * `ProgrammerPage.test.tsx` mounts the real provider, but only exercises the landing scope and the
- * Output/Local switch — neither of which touches the layer list at all.
+ * scope pills — neither of which touches the layer list at all.
  */
 
 const mocks = vi.hoisted(() => ({ layers: undefined as ProgrammerLayer[] | undefined }))
@@ -75,10 +75,10 @@ afterEach(() => {
 })
 
 describe('ProgrammerScopeProvider', () => {
-  it('lands on Local — what the operator set, not the cook', () => {
+  it('lands on All — what Record would take, not the cook', () => {
     mocks.layers = [layer(1)]
     const view = draw()
-    expect(view.scope()).toEqual({ kind: 'local' })
+    expect(view.scope()).toEqual({ kind: 'all' })
   })
 
   it('refuses a layerId the programmer stack does not hold, and says so', () => {
@@ -94,7 +94,7 @@ describe('ProgrammerScopeProvider', () => {
     })
 
     expect(accepted).toBe(false)
-    expect(view.scope()).toEqual({ kind: 'local' })
+    expect(view.scope()).toEqual({ kind: 'all' })
   })
 
   it('refuses every layerId while the stack is still loading', () => {
@@ -108,7 +108,7 @@ describe('ProgrammerScopeProvider', () => {
     })
 
     expect(accepted).toBe(false)
-    expect(view.scope()).toEqual({ kind: 'local' })
+    expect(view.scope()).toEqual({ kind: 'all' })
   })
 
   it('accepts a layerId the stack holds and points the grid at it', () => {

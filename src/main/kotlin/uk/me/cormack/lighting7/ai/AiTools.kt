@@ -25,6 +25,8 @@ import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.routes.*
 import uk.me.cormack.lighting7.history.historyLabel
 import uk.me.cormack.lighting7.fx.PaletteAttribute
+import uk.me.cormack.lighting7.fx.ProgrammerOwner
+import uk.me.cormack.lighting7.fx.contributing
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.state.State
 import org.jetbrains.exposed.v1.core.isNotNull
@@ -978,10 +980,9 @@ class AiTools(private val state: State) {
                             }
                         }
                     })
-                    // The winning slot only. The per-owner stack underneath it is provenance for
-                    // the operator's UI; a model reading it could do nothing but re-derive the
-                    // top, which is the value on stage.
+                    // The winning slot, and the layer's value an own one covers.
                     put("entries", buildJsonArray {
+                        val contributing = store.layers.contributing()
                         val entries = store.entries()
                             .sortedWith(compareBy({ it.fixtureKey }, { it.attribute }))
                         for (entry in entries) {
@@ -992,6 +993,11 @@ class AiTools(private val state: State) {
                                 put("value", top.value.resolved.serialize())
                                 put("owner", top.owner.id)
                                 put("touched", top.touched)
+                                if (top.owner != ProgrammerOwner.LAYERS && top.owner != ProgrammerOwner.CHECK) {
+                                    store.layerValueOf(entry, contributing)?.let { (layer, value) ->
+                                        put("covers", coveredLayerJson(layer.layerId, layer.source.toDto(), value.serialize()))
+                                    }
+                                }
                             }
                         }
                     })

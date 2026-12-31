@@ -9,9 +9,9 @@ import { EditorLabelLine } from '../../editor/EditorLabelLine'
 import { EditorReadout } from '../../editor/EditorReadout'
 import { CellSourceChip, type CellKey } from '../../fixtureSheet/CellSourceChip'
 import { LevelControl } from '../../fixtureSheet/AttributeRow'
-import { toPct } from '../../editor/cellPercent'
 import { headsLine, skippedLine } from '../../editor/editorCopy'
 import { PaletteBands } from '../../editor/PaletteBands'
+import { controlReading } from '../controlReading'
 import { UNSET_CELL_TITLE, UnsetCellMark } from '../../editor/UnsetCellMark'
 import { numericSeed, useEditorKeyboard } from '../../editor/useEditorKeyboard'
 import { useEditorOpen } from '../../editor/useEditorOpen'
@@ -352,12 +352,4 @@ export function controlsSummary(value: Extract<CellValue, { kind: 'controls' }>)
     return { text: `${only.displayName} ${reading}`, muted: true }
   }
   return { text: 'None set', muted: true }
-}
-
-function controlReading({ attribute, level }: ControlValue): string {
-  if (!level) return '—'
-  if (attribute.type === 'slider') {
-    return level.min === level.max ? `${toPct(level.min)}%` : `${toPct(level.min)}–${toPct(level.max)}%`
-  }
-  return level.isUniform ? (level.option?.displayName ?? String(level.min)) : 'Mixed'
 }

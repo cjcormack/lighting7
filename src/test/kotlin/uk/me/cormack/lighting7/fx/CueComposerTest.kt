@@ -718,6 +718,9 @@ class CueComposerTest {
 
         assertEquals(111u.toUByte(), sliderAt(rows, "hex-1"))
         assertNull(rows.winnerAt("hex-1"), "a local row belongs to no layer")
+        val covers = rows.single { it.targetKey == "hex-1" && it.attribute == "dimmer" }.covers
+        assertEquals("Warm", covers?.winner?.source?.name, "but it says which layer it covers")
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(200u), covers?.value)
     }
 
     @Test

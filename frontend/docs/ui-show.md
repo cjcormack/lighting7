@@ -489,17 +489,21 @@ the marquee, the double click, Set · Clear · Fan — under an
   lands each `written[].value` as an own row on its head, as a focused Look layer's land in its
   draft; an older desk's intent answer is refused by shape. Read-only, it says why.
 - **The reads** (`useScopedRowValues`' fourth arm, `useCueRowValues`): the draft over the cook, each
-  cell's `CellState.source` from the cooked row's `layerId` / `layerSource` and its
+  cell's `CellState.source` from the cooked row's `layerId` / `layerSource` / `covers` and its
   `sourceTargetType` / `sourceTargetKey` — the row's own target before group expansion, which the
-  desk answers since this session. **An own cell has a blue edge** with a faint wash, **a Look-won
-  cell a violet one** (teal is a palette reference's, palette-references plan D19), a row whose heads
-  disagree a muted one (`cueSourceCellClass`); the hover
-  names it (`cueSourceTitle`: *Own*, *Own · overrides Scrim · opaque*, *Own · Front's row*, *From
-  Scrim · opaque*). *Overrides* is what this editor saw win the cell before the own value was typed
-  — the cook keeps only the winner, so after the save nothing else says it, and an editor opened
-  afresh reads plain *Own* (Chris's call: session-only, no backend field). ⌫ removes the own row and
-  the cell shows the layer again at once where the cook already names one; over a cell the cue holds
-  no own row on it writes nothing. **A group's own row is
+  desk answers since this session. The marks are the
+  programmer's (`cellSourceClass`, `ui-programmer.md` §"The programmer's scoped grid"): **an own cell has
+  a blue edge** with a faint wash, **a Look-won cell a violet one** (teal is a palette reference's,
+  palette-references plan D19), a row whose heads disagree a muted one, and an own value over a Look's a
+  violet corner and a pill naming the Look and its value. The hover says it (`cellSourceTitle`: *55%
+  here. Whole Stage has 75%.*, *75%, from Whole Stage.*). What an own row covers is the cook's `covers`,
+  so it is still said after a save or a reopen; under a draft the grid reads the layer's value from the
+  same cook. *Back to the Look* in the cell's editor and ⌫ both take the own row off, and the cell shows
+  the layer again at once; ⌫ over cells only a Look sets writes nothing and says so. A head showing its
+  group's own row has no *Back to the Look*: the row to take off is the group's, and ⌫ there says so. Nor has
+  a head's own row over its group's, which goes back to the group's row (the hover names it), nor a group's
+  row over a Look that sets only some of its heads (*Whole Stage has 75% on 1 of 4 heads*), since the row
+  goes whole. **A group's own row is
   drawn on the group's row** and its members read it through the group unless a fixture row of their
   own beats it; cells a row cannot take are blank, as on the programmer.
 - **The rows** (D14): every head an own row or a layer reaches, in rig order (the raw fixture list's

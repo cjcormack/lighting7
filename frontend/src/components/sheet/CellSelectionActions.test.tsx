@@ -19,7 +19,7 @@ describe('CellSelectionActions', () => {
     const onClear = vi.fn()
     render(
       <CellSelectionActions
-        copy={cellActionCopy({ kind: 'local' }, false, 2)}
+        copy={cellActionCopy({ kind: 'all' }, false, 2)}
         permission={{ entry: true, clear: true }}
         onSet={onSet}
         onClear={onClear}
@@ -27,7 +27,7 @@ describe('CellSelectionActions', () => {
       />,
     )
     const set = screen.getByRole('button', { name: 'Set' })
-    expect(set).toHaveAttribute('title', expect.stringContaining('in Local'))
+    expect(set).toHaveAttribute('title', expect.stringContaining('as your own values'))
     fireEvent.click(set)
     expect(onSet).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Clear cells' }))
@@ -75,7 +75,7 @@ describe('CellSelectionActions', () => {
     const ref = { current: null as HTMLButtonElement | null }
     render(
       <CellSelectionActions
-        copy={cellActionCopy({ kind: 'local' }, false, 1)}
+        copy={cellActionCopy({ kind: 'all' }, false, 1)}
         permission={{ entry: true, clear: true }}
         setRef={ref}
         onSet={() => {}}

@@ -18,8 +18,8 @@ with its own sidebar entry:
   `/projects/:projectId/programmer` and two live views one letter apart was the collision that had
   kept the programmer out of the nav. `/program*` redirects, carrying the search string.
 - `/projects/:projectId/programmer` — the **Programmer**: the live value grid, its Look-layer stack
-  and its FX, all on one screen. Since session 2a its grid has a **scope** — Output / Local /
-  one layer — so the same cells serve the rig, your own busk, and a Look's stored rows.
+  and its FX, all on one screen. Since session 2a its grid has a **scope** — All / Yours /
+  Output / one layer — so the same cells serve what Record takes, your own values, the rig, and a Look's stored rows.
 
 There used to be a third, `/projects/:projectId/run`, and the argument for it was that splitting
 running from authoring "makes the running/stopped state obvious at a glance, puts the Start control

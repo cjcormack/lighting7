@@ -212,7 +212,7 @@ export function usePress(projectId: number, pair: PressPair, options: PressOptio
         if (look != null) {
           const lookName = look.lookName ?? 'this Look'
           if (source.kind === 'look') {
-            toast.error(`Looks don’t nest — ${lookName} is focused. Focus Local to press ${source.look.name}.`)
+            toast.error(`Looks don’t nest — ${lookName} is focused. Switch to All to press ${source.look.name}.`)
             return null
           }
           const template = source.palette

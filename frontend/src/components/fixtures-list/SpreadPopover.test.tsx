@@ -26,7 +26,7 @@ vi.mock('./useCellWriters', async (importOriginal) => ({
 
 const focusedPalette = vi.hoisted(() => ({ current: null as unknown }))
 vi.mock('../programmer/FocusedPaletteLayer', () => ({ useFocusedPaletteLayer: () => focusedPalette.current }))
-const scopeState = vi.hoisted(() => ({ current: null as null | { kind: 'output' | 'local' } | { kind: 'layer'; layerId: number } }))
+const scopeState = vi.hoisted(() => ({ current: null as null | { kind: 'all' | 'yours' | 'output' } | { kind: 'layer'; layerId: number } }))
 vi.mock('../programmer/ProgrammerScope', () => ({ useProgrammerScope: () => scopeState.current }))
 const lookStore = vi.hoisted(() => ({
   current: null as null | {
@@ -344,7 +344,7 @@ describe('the scope arm (D6)', () => {
     draw([column('dimmer', ['group:Front wash'])])
     const button = screen.getByRole('button', { name: 'Fan' })
     expect(button).toBeDisabled()
-    expect(button).toHaveAttribute('title', expect.stringContaining('switch to Local'))
+    expect(button).toHaveAttribute('title', expect.stringContaining('switch to All'))
   })
 })
 

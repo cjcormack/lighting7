@@ -8,6 +8,7 @@ import io.ktor.server.routing.Route
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.LayerSourceDto
+import uk.me.cormack.lighting7.models.LayerValueDto
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.TargetRef
@@ -71,6 +72,21 @@ data class CookedRowDto(
     val sourceTargetKey: String? = null,
     /** The palette's uuid, where this row is one of the cue's own `pal:` rows resolved here (palette-references plan D18). */
     val reference: String? = null,
+    /** On one of the cue's own rows, the top layer that sets this key too and what the layers give it. */
+    val covers: LayerValueDto? = null,
+    /**
+     * On one of the cue's own rows, the own row directly beneath it: a group's under a head's. The head
+     * goes back to this one, and not to [covers], when the row is taken off.
+     */
+    val coversRow: CoveredRowDto? = null,
+)
+
+/** One of the cue's own rows under another, by the target it is stored on, and its value on this head. */
+@Serializable
+data class CoveredRowDto(
+    val targetType: String,
+    val targetKey: String,
+    val value: String,
 )
 
 @Serializable
@@ -114,6 +130,8 @@ internal fun cookedCue(state: State, project: DaoProject, cueId: Int): CueCooked
                 sourceTargetType = row.sourceTarget?.discriminator,
                 sourceTargetKey = row.sourceTarget?.key,
                 reference = row.reference?.toString(),
+                covers = row.covers?.let { LayerValueDto(it.winner.layerId, it.winner.source.toDto(), it.value.serialize()) },
+                coversRow = row.coversRow?.let { CoveredRowDto(it.target.discriminator, it.target.key, it.value.serialize()) },
             )
         },
     )

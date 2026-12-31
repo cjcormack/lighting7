@@ -911,7 +911,7 @@ over rows and column bands), so it covers Colour cells on dimmer-only pars, and 
 display-first cell flatly would leave Enter doing nothing on an ordinary mixed selection.
 
 **`cellKeyboardPermission` in `cellEntry.ts` is the scope gate**, the fourth place "read-only" is
-said (§The programmer's scoped grid): both keys in Local, neither in Output, entry only into a
+said (§The programmer's scoped grid): both keys in All and Yours, neither in Output, entry only into a
 focused Look layer (its draft has no removal), neither on a focused palette layer. The container
 reports `cellEntryKey` / `cellClearKey` false where a key is refused, and the grid's hints read
 those rather than restating the rule — so no hint can advertise a key that does nothing. The window
@@ -946,7 +946,7 @@ its orientation, and all four when it names none, as Radix's roving focus does. 
 →/← tree check, which also stands aside from a control inside a row, exempts a clicked one in the
 anchor row (its name); another row's clicked chevron or Info button keeps its own keys.
 
-**Backspace / Delete takes the selected cells out of Local** (`CellWriters.clearValue` →
+**Backspace / Delete takes your own values off the selected cells** (`CellWriters.clearValue` →
 `programmer.clearEntry`, by the programmer fade — the same store the action bar's Clear fades by)
 — **and stops the local FX on them**. That second half is not a new gesture: the programmer's
 whole-desk Clear has always swept values and programmer-band FX together
@@ -1243,7 +1243,7 @@ button on them, and take the container's gate (`cellKeyboardPermission`) and wor
 (`cellActionCopy`) so a button cannot promise a gesture the keyboard refuses; Output and a focused
 palette layer show them disabled with the reason, and Fan makes the same two refusals itself
 (it is also drawn on the two plain routes, which have no scope). There is **one** Set —
-its title names where the value lands (Local, or the focused Look's rows), and that is the scope's
+its title names where the value lands (your values, or the focused Look's rows), and that is the scope's
 answer rather than the press's. A "track it" arm the way a palette chip has (its tap) makes no
 sense on a value: a typed number has no referent for a layer to follow, and *Make layer* on the
 Stack table's *Your values* is how local literals become something trackable afterwards. Set and Clear keep their icons
@@ -1268,8 +1268,9 @@ container threads it to row C's `SpreadPopover` as `seed`, and the panel opens o
 ### The programmer's scoped grid
 
 Session 2a gave the programmer's value grid a **scope**, and it is the mechanism most of the session
-rests on: Output (the cook, read-only), Local (what *you* set, and nothing else), or one focused Look
-layer. Same grid, same cell editors, same drag-select in all three — that sameness is the point,
+rests on: **All** (what Record would take: your values over the Looks and palettes applied; the opening
+scope), **Yours** (what *you* set, and nothing else), **Output** (the cook, read-only), or one focused Look
+layer. Same grid, same cell editors, same drag-select in all four — that sameness is the point,
 because it is what makes editing a Look feel local rather than like a trip to the library.
 `components/programmer/ProgrammerScope.tsx` owns it; the band above the grid is
 `ProgrammerScopeBand`, on the Values table's row B after the table tabs, and a layer is focused by
@@ -1294,13 +1295,16 @@ container query, and the two plain list routes keep the long form) with the whol
 `title` and `aria-label`, and takes the row's slack before the spacer does (`flex-[999_1_0%]`
 against the spacer's `flex-1`; the folded arm keeps plain `flex-1`, since there the spacer is
 hidden). The key button is not drawn in layer scope — ownership tints are off there, so there is
-nothing to explain — and `ScopedKeyPopover` holds the ownership key only. Two phone-arm folds
+nothing to explain — and `ScopedKeyPopover` holds the ownership key in Output and the values key
+(`ValuesKey`: *You*, *A Look*, *You, over a Look*, then the ownership marks still drawn there) in All and Yours. Two phone-arm folds
 below `@[600px]`: the source box becomes `Q4 · Update · Revert` with the name and change count
 hidden and the dirty state an amber dot on Update (count on its tooltip; a Look keeps its families
 badge, being its only name there), and the fade trigger keeps its value and drops only its chevron
-(86 → 48px); in layer scope the layer pill is capped at 120 and `Unsaved` / `Saving…` fold to a dot
-on it with the word `sr-only`, while `Save failed` keeps its word at every width. The three
-measured floors in `ProgrammerGrid` (`min-w-[min(410px,100%)]`, `@max-[739px]`, `@[840px]`) were
+(86 → 48px); in layer scope the layer pill is capped at 88 and `Unsaved` / `Saving…` fold to a dot
+on it with the word `sr-only`. **Where the row cannot hold the scope pills they are one menu**
+(`ProgrammerScopeBand`, `data-scope-menu`): under `@[414px]`, under `@[464px]` with a layer focused, and
+always on the folded row, whose measured floors have no room for three pills. `Save failed` keeps its word
+at every width. The three measured floors in `ProgrammerGrid` (`min-w-[min(410px,100%)]`, `@max-[739px]`, `@[840px]`) were
 derived from a 285px iconic action bar and now carry ~38px of slack on the phone; move all three
 together against 852×393 and 945×457, or none of them.
 
@@ -1321,23 +1325,38 @@ Things that will bite:
   in a second effect and explicitly — the old clear did it by accident, by taking `selectionEmpty`
   across its false→true edge, and rows that stay selected keep that flag false; an open popover's fields
   are not disabled by a read-only scope (only the cell's trigger is) and `useCellWriters` has no
-  Output arm, so a commit from a stale panel lands literals in Local. And the **conversion effect
+  Output arm, so a commit from a stale panel lands literals in the programmer. And the **conversion effect
   must stay declared above `useDeskSelectionBridge`**: effects run in hook order, and that is what
   makes a scope switch and a `selection.state` frame arriving together resolve with the desk
   winning.
+- **All and Yours say where each value came from, not what won the rig** (`cellSourceOf`,
+  `cellSourceClass`, looks-in-cues plan D2). A blue left edge is your own value, a violet one a Look's,
+  a muted one a row whose heads disagree, and your own over a Look's also has a violet corner top-left
+  (`CoveredCorner`) and a pill naming the Look with its value (`CoveredPill`). The value beneath is the
+  entry's own `layer` from the desk, so it follows an edit of the Look made anywhere and reads the same
+  under Blind. These marks stand in for the ownership ring, except on a parked cell or one an FX paints,
+  whose ring says something they cannot and whose hover names it; Output keeps the ownership tints. The cue editor's Values grid
+  draws the same marks from its cook (`ui-show.md` §"The cue editor").
+- ***Back to the Look* is in the cell's editor**, under the label line (`CoveredValueContext`): it says
+  *Whole Stage has 75%* and takes your value off those cells, as ⌫ does on a selection. It is not a
+  button in the cell, where it would be a press inside the marquee's own target. **⌫ over cells only a
+  Look sets writes nothing and says why** (`nothingOwnMessage`: *Nothing of your own to take off here —
+  Whole Stage sets it*).
 - **`null` scope is not Output.** `/fixtures` and `/groups` mount the same table with no scope above
   them and must behave exactly as before — live values, editable cells, no em-dashes. Only an
   *explicit* Output scope is read-only. Pinned in `FixturesTable.test.tsx`.
 - **`ChannelSource` is the wrong abstraction here** and was rejected: everything a derived source
   doesn't hold reads 0, and `holds()` is on `DerivedChannelSource` rather than `ChannelSource`, so it
-  cannot express *unset* — which is the entire point of Local. A Look row can also name a group,
+  cannot express *unset* — which is the entire point of All and Yours. A Look row can also name a group,
   which has no channel. `scopedCellValue.ts` instead feeds the *same* `aggregateCellValue` a lookup
   built from entries or rows, so the maths behind a cell is identical in every scope.
-- **The Local predicate is `entry.owner !== 'layers'`**, not provenance: under blind, provenance
+- **What makes a value yours is `localEntry`**: `isReleasableOwner(entry.owner)` (neither `layers` nor `check`) on
+  the entry as Record reads it (`recordedEntry`: under a check, the operator's own value there), not provenance: under blind, provenance
   reports what is *underneath* the programmer, and a parked attribute reports `PARKED` while still
   holding the operator's entry that Record would take.
-- **An un-busked Local cell shows an em-dash but its editor opens at the live value** (`placeholder`
-  on the four cells, `UnsetCellMark`). Local has to answer "what will Record take?" by itself, and a
+- **A cell nothing sets shows an em-dash but its editor opens at the live value** (`placeholder`
+  on the four cells, `UnsetCellMark`). In All a Look's cell is set, so its editor opens at the Look's
+  value. All has to answer "what will Record take?" by itself, and a
   busk still has to start from where the rig is.
 - **A layer-scope edit is a live write.** It goes through `PUT /looks/{id}`, which republishes every
   cue layering that Look — the point of composing in place. `LookRowDraft` coalesces at 400 ms with
@@ -1365,7 +1384,7 @@ Things that will bite:
   `LayerRowNotices`, `ProgrammerScopeBand`, `AddToTargetsButton` and `SpreadPopover`, because that
   hook runs per row and a query in it would be a subscription per visible row. Until that arm
   existed the layer scope fell through to *no* states, which the grid renders as live editable cells
-  writing straight to Local while the band overhead says "One layer" — the notice had been claiming
+  writing straight to the programmer while the band overhead says "One layer" — the notice had been claiming
   the opposite since it shipped.
 
   **"Read-only" has to be said in four places, not one.** `CellState.editable` reaches only the
@@ -1377,7 +1396,7 @@ Things that will bite:
   because the marquee itself arms in every scope — its `pointerdown` sits on the rows wrapper and a
   read-only cell's `pointer-events-none` only retargets the press there. A commit through any hole
   is not dropped: `useCellWriters` has no arm for a palette layer, so it falls through to a **live**
-  write and puts literals in Local. The Fan gate is on the *palette* case only, not on layer
+  write and puts literals in the programmer. The Fan gate is on the *palette* case only, not on layer
   scope generally: a focused Look layer has a row draft and the fan lands in it through the
   route's `write: false` arm (§Sheet kit) — and the
   keyboard makes the same split, taking a typed value into a Look layer's draft and refusing it on
@@ -1408,7 +1427,7 @@ column, in the popover form, and as a row of its own under the title in both she
 what drives the cell — *2 of 4* where the heads differ — carries the dot, and opens the attribute's
 stack (`LayerStack`, which takes the cue names and the connection as props outside a sheet), whose
 `programmer.keyStack` answer is the desk's own word on a stomp. It is mounted inside the editor, so
-it subscribes only while one is open, and only where ownership is drawn — Local; Output's cells
+it subscribes only while one is open, and only in All and Yours; Output's cells
 take no edit (a click still jumps to the owner) and a focused Look layer's draft has no stack (§8's
 follow-up).
 
@@ -1441,10 +1460,10 @@ right, over the one selection:
   family's shown columns (a marquee, so the mask becomes it) and opens the popup once they land. It is
   refused only by the scope, never by the selection's shape. **Release** is one split button
   (`ReleaseTargetsButton`'s cell arm, D7): the face releases the cells when there are any, else the
-  whole heads; the menu has *These n cells* (⌫, their values out of Local, worded per scope by
+  whole heads; the menu has *These n cells* (⌫, your values off them, worded per scope by
   `cellActionCopy`) and *The whole n heads* (fixture-fx-sheets plan D18: one `programmer.clearTarget`
   per Locate target at the programmer fade, a group the group and an element that head; live in
-  Local and Output, refused with its reason while a Look or palette layer is focused). There is no
+  All, Yours and Output, refused with its reason while a Look or palette layer is focused). There is no
   cell **Clear** on the programmer any more: *Clear* means row A's whole-programmer Clear. **FX**
   (`ProgrammerAddFxButton.tsx`, D8–D10) is `+ FX` on the selection — the picker under the button,
   *Replace · Stack*, the live editor once started — §"Applying to a selection".
@@ -1597,7 +1616,7 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   name, since touch has no double click (hall-notes D17): it selects that FX's heads and opens it in *Selection*,
   picked (the host's `onOpenFx`). Its library
   row's create verb is **+ FX** (`useProgrammerAddFx`: the bare FX press over the
-  selection in Local, into the Look a focused Look layer applies, refused with the reason in Output
+  selection in All and Yours, into the Look a focused Look layer applies, refused with the reason in Output
   and over a palette; asking *Replace · Stack* as row C's **FX** does, which is the same gesture
   from the Values tab — §"Applying to a selection"), in its own component so only the button hears
   the selection; under the
@@ -1627,7 +1646,7 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   **The drag is refused while the rows are not the stack as it is** — a kind chip, a filter or a
   sort — and the footer says which. The shell's own *No layers match the filter* would never draw,
   *Your values* always being listed, so the table says it under the rule. **⏎, the name's double
-  click and *Edit in grid*** (menu and bar) point the Values grid's scope at the layer, or at Local
+  click and *Edit in grid*** (menu and bar) point the Values grid's scope at the layer, or at Yours
   from *Your values*, and switch to Values. A layer row has its enable toggle and settings popover
   (`LayerSettingsPopover` — amount, blend, mask, stomp, *Detach*, remove), and its menu adds *Edit
   look…* (`LookDetailSheet`) / *Edit palette…*, *Pick up* and *Remove*. *+ Look or palette* is the two
@@ -1976,7 +1995,7 @@ with several, a menu names them first. Things that will bite:
   it as the board's footer does, whole beside *FX* and struck through beside *Held back*, from
   the cell's own classes (`lensChip.ts`).
 - **Where it draws**: under `ProgrammerPage`'s FX selection store (the plain lists and the cue grid
-  have none) and where ownership is drawn — Local and Output, not a focused layer, whose FX
+  have none) and where marks are drawn — All, Yours and Output, not a focused layer, whose FX
   palette marks its own cells bottom-right. The host's tree is the same either way, so a scope
   switch re-renders the cells and never remounts a row.
 - **Held-back state is read at render**, from `getKeyState` and `isBlind`: the row's ownership

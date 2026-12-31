@@ -12,7 +12,7 @@ import { lookPositionOf } from '../useCellWriters'
 import type { AimBase, AimResponse } from '../../../store/programmerOps'
 
 /**
- * The stage jog for a position cell's batch, where the grid is pointed: Local writes live, a focused
+ * The stage jog for a position cell's batch, where the grid is pointed: All and Yours write live, a focused
  * Look layer and the cue editor's Values are drafts — the desk answers with `write: false` and each
  * head's literal lands in the draft, the jog starting from the row being edited — and Output and a
  * focused palette layer refuse, with the words Spread uses.
@@ -56,9 +56,9 @@ export function usePositionJog(targets: readonly WriteTarget[], projectId?: numb
   const refusal = cueStore?.readOnly
     ? 'This cue is read-only here — unlock the show to edit its values'
     : scope?.kind === 'output'
-      ? 'Output is a read of the cook — switch to Local to move these heads'
+      ? 'Output is a read of the cook — switch to All to move these heads'
       : focusedPalette != null
-        ? 'This layer applies a palette — switch to Local to move these heads'
+        ? 'This layer applies a palette — switch to All to move these heads'
         : live.refusal
   return { ...jog, refusal }
 }

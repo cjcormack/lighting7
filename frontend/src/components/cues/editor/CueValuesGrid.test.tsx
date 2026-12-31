@@ -171,7 +171,7 @@ vi.mock('sonner', async (importOriginal) => {
     (message: string, opts?: { action?: { onClick: () => void } }) => {
       toasts.last = { message, undo: opts?.action?.onClick }
     },
-    { ...actual.toast, dismiss: () => {}, error: () => {} },
+    { ...actual.toast, dismiss: () => {}, error: () => {}, info: (message: string) => { toasts.last = { message } } },
   )
   return { ...actual, toast }
 })
@@ -399,13 +399,13 @@ describe('CueValuesGrid', () => {
     data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255'), layerRow('orbit-sl', 'dimmer', '255')])
     render(<Editor cueId={1} />)
 
-    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', 'From Scrim · opaque')
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', '100%, from Scrim · opaque.')
     expect(cell(1, 'fixture:orbit-sr', 'dimmer').className).toContain('violet')
 
     selectCell(1, 'fixture:orbit-sr', 'dimmer')
     await typeLevel('80')
     // Own at once, over the Look it beats — and saved as an own row of 80 %.
-    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', 'Own · overrides Scrim · opaque')
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', '80% here. Scrim · opaque has 100%.')
     expect(cell(1, 'fixture:orbit-sr', 'dimmer').className).toContain('blue')
     expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '204', sortOrder: 0 }])
 
@@ -414,9 +414,89 @@ describe('CueValuesGrid', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.keyDown(window, { key: 'Backspace' })
     // The own row is gone from the draft, so the Look under it shows again …
-    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', 'From Scrim · opaque')
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', '100%, from Scrim · opaque.')
     // … and the save takes the row away.
     expect(await saved(2)).toEqual([])
+  })
+
+  /** The cook's own row over a Look's value, as `/cooked` answers it after a save. */
+  const ownOver = (key: string, value: string, under: string): CookedRow => ({
+    targetType: 'fixture', targetKey: key, attribute: 'dimmer', value,
+    sourceTargetType: 'fixture', sourceTargetKey: key,
+    covers: { layerId: 4, layerSource: SCRIM, value: under },
+  })
+
+  it('a saved own row still names the Look under it, and Back to the Look takes it off', async () => {
+    data.cues.set(1, cue(1, [
+      { targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '140', sortOrder: 0 },
+      { targetType: 'fixture', targetKey: 'orbit-sl', attribute: 'dimmer', value: '51', sortOrder: 1 },
+    ]))
+    data.cooked.set(1, [
+      ownOver('orbit-sr', '140', '191'),
+      { targetType: 'fixture', targetKey: 'orbit-sl', attribute: 'dimmer', value: '51', sourceTargetType: 'fixture', sourceTargetKey: 'orbit-sl' },
+    ])
+    render(<Editor cueId={1} />)
+    const over = cell(1, 'fixture:orbit-sr', 'dimmer')
+    expect(over).toHaveAttribute('title', '55% here. Scrim · opaque has 75%.')
+    expect(over.querySelector('[data-covered-corner]')).toBeTruthy()
+    expect(over.querySelector('[data-covered-pill]')).toHaveTextContent('Scrim · opaque 75%')
+    expect(cell(1, 'fixture:orbit-sl', 'dimmer').querySelector('[data-covered-corner]')).toBeNull()
+
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await act(() => Promise.resolve())
+    fireEvent.keyDown(window, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the Look' }))
+    // The Look's value shows before the desk answers, and only that row goes.
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', '75%, from Scrim · opaque.')
+    expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'orbit-sl', attribute: 'dimmer', value: '51', sortOrder: 1 }])
+    expect(screen.queryByRole('button', { name: 'Back to the Look' })).toBeNull()
+  })
+
+  it('a removed fixture row uncovers the group’s own row before the Look’s', () => {
+    data.cues.set(1, cue(1, [
+      { targetType: 'group', targetKey: 'Front', attribute: 'dimmer', value: '102', sortOrder: 0 },
+      { targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '140', sortOrder: 1 },
+    ]))
+    data.cooked.set(1, [ownOver('orbit-sr', '140', '191')])
+    render(<Editor cueId={1} />)
+    const head = () => cell(1, 'fixture:orbit-sr', 'dimmer')
+    // It goes back to the group's row, so the Look is not promised.
+    expect(head()).toHaveAttribute('title', '55% here, over Front’s own row.')
+    expect(head().querySelector('[data-covered-corner]')).toBeNull()
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(head()).toHaveAttribute('title', '40% here. Scrim · opaque has 75%. Front’s row.')
+
+    // The group's row is not this head's to take off, and ⌫ says so.
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(toasts.last?.message).toBe('Nothing of these heads’ own to take off here — the value is Front’s row')
+    expect(head()).toHaveAttribute('title', '40% here. Scrim · opaque has 75%. Front’s row.')
+  })
+
+  it('offers a group’s row no way back to a Look that sets only some of its heads', async () => {
+    const groupRow = (key: string, covers?: CookedRow['covers']): CookedRow => ({
+      targetType: 'group', targetKey: key, attribute: 'dimmer', value: '140', sourceTargetType: 'group', sourceTargetKey: 'Front', covers,
+    })
+    const covers = { layerId: 4, layerSource: SCRIM, value: '191' }
+    data.cues.set(1, cue(1, [{ targetType: 'group', targetKey: 'Front', attribute: 'dimmer', value: '140', sortOrder: 0 }]))
+    data.cooked.set(1, [groupRow('orbit-sr', covers), groupRow('orbit-sl')])
+    const { unmount } = render(<Editor cueId={1} />)
+    expect(cell(1, 'group:Front', 'dimmer')).toHaveAttribute('title', '55% here. Scrim · opaque has 75% on 1 of 2 heads. Front’s row.')
+    selectCell(1, 'group:Front', 'dimmer')
+    await act(() => Promise.resolve())
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await screen.findByRole('spinbutton', { name: 'Dimmer' })
+    expect(document.querySelector('[data-editor-covered]')).toHaveTextContent('on 1 of 2 heads')
+    expect(screen.queryByRole('button', { name: 'Back to the Look' })).toBeNull()
+    unmount()
+
+    data.cooked.set(1, [groupRow('orbit-sr', covers), groupRow('orbit-sl', covers)])
+    render(<Editor cueId={1} />)
+    selectCell(1, 'group:Front', 'dimmer')
+    await act(() => Promise.resolve())
+    fireEvent.keyDown(window, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the Look' }))
+    expect(await saved(1)).toEqual([])
   })
 
   it('a focus lists its one target until the Only chip lifts it (lighting7 timeline-rig plan D15)', () => {
@@ -547,9 +627,9 @@ describe('CueValuesGrid', () => {
       { targetType: 'group', targetKey: 'orbit-sl', attribute: 'dimmer', value: '115', sourceTargetType: 'group', sourceTargetKey: 'Front' },
     ])
     render(<Editor cueId={1} />)
-    expect(cell(1, 'group:Front', 'dimmer')).toHaveAttribute('title', 'Own · Front’s row')
+    expect(cell(1, 'group:Front', 'dimmer')).toHaveAttribute('title', '45%, this cue’s own. No Look sets it. Front’s row.')
     // Its members read it through the group.
-    expect(cell(1, 'fixture:orbit-sl', 'dimmer')).toHaveAttribute('title', 'Own · Front’s row')
+    expect(cell(1, 'fixture:orbit-sl', 'dimmer')).toHaveAttribute('title', '45%, this cue’s own. No Look sets it. Front’s row.')
 
     selectCell(1, 'group:Front', 'dimmer')
     await typeLevel('80')
@@ -587,7 +667,7 @@ describe('CueValuesGrid', () => {
       layerRow('bar-1.pixel-0', 'rgbColour', '#ff0000'),
     ])
     render(<Editor cueId={1} />)
-    expect(cell(1, 'group:Bars', 'dimmer')).toHaveAttribute('title', 'Own · Bars’s row')
+    expect(cell(1, 'group:Bars', 'dimmer')).toHaveAttribute('title', '45%, this cue’s own. No Look sets it. Bars’s row.')
     // The bar's colour lives on its cells: its own row draws it, the group row draws no cell a
     // commit would land nowhere from.
     expect(cell(1, 'fixture:bar-1', 'colour')).toBeInTheDocument()
@@ -1085,7 +1165,7 @@ describe('CueValuesGrid', () => {
     expect(document.querySelector('[data-control="fanSpeed"] [data-control-takers]')).toHaveTextContent('Only Revolution, Hazer')
   })
 
-  it('writes nothing for ⌫ over a cell the cue holds no own row on', async () => {
+  it('writes nothing for ⌫ over a cell the cue holds no own row on, and says why', async () => {
     data.cues.set(1, cue(1, []))
     data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
     render(<Editor cueId={1} />)
@@ -1093,7 +1173,7 @@ describe('CueValuesGrid', () => {
     fireEvent.keyDown(window, { key: 'Backspace' })
     await new Promise((r) => setTimeout(r, 600))
     expect(data.patches).toHaveLength(0)
-    expect(toasts.last).toBeNull()
+    expect(toasts.last).toEqual({ message: 'Nothing of this cue’s own to take off here — Scrim · opaque sets it' })
   })
 
   it('folds a white component into RGB on a head with no white channel', async () => {

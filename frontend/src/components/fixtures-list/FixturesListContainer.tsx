@@ -14,7 +14,8 @@ import { usePersistentState } from '../../hooks/usePersistentState'
 import { stepCellSelection, useCellSelection, type CellSelection } from '../sheet/useCellSelection'
 import { useEscapeEditorSnapshot } from '../sheet/useEscapeEditorSnapshot'
 import { useCellEditorRequests } from '../sheet/useCellEditorRequests'
-import { useProgrammerScope } from '../programmer/ProgrammerScope'
+import { isOwnScope, useProgrammerScope } from '../programmer/ProgrammerScope'
+import { lightingApi } from '../../api/lightingApi'
 import { useLookRowStore } from '../programmer/LookRowStore'
 import { useFocusedPaletteLayer } from '../programmer/FocusedPaletteLayer'
 import { PositionFanContext } from './cells/PositionSpreadTool'
@@ -145,6 +146,9 @@ import type { Fixture } from '../../store/fixtures'
 import type { CueTarget } from '../../api/cuesApi'
 import { useStableCallback } from '@/hooks/useStableCallback'
 import { toast } from 'sonner'
+import { nothingOwnMessage } from './ownership'
+import { localEntry } from './scopedCellValue'
+import { recordedEntry } from '@/api/programmerWsApi'
 import type { GroupSummary } from '../../api/groupsApi'
 
 const EMPTY_FIXTURES: Fixture[] = []
@@ -240,7 +244,7 @@ export interface FixturesListContainerProps {
      * the key agree by construction.
      */
     cellEntryKey: boolean
-    /** True when Backspace / Delete — or the toolbar's Clear — would take the selected cells out of Local. */
+    /** True when Backspace / Delete — or the toolbar's Clear — would take the operator's own values off the selected cells. */
     cellClearKey: boolean
     /**
      * Where a palette press lands: the cells' heads when there is a marquee, otherwise the selected
@@ -309,7 +313,7 @@ const EMPTY_BATCH: CellBatch = { count: 0, skipped: 0, resolutions: [] }
  *
  * **All three select cells and edit them the same way.** Drag a rectangle over the value columns,
  * click to narrow it to one cell, double click / ⏎ / a typed character to open that column's
- * editor over the whole marquee, ⌫ to take those cells out of Local. Until this session the
+ * editor over the whole marquee, ⌫ to take the operator's own values off those cells. Until this session the
  * marquee, the keyboard and the Set · Clear · Spread verbs were the programmer's alone and the two
  * plain lists had click-to-open and a row selection; the gestures were the same component's either
  * way, so the split was one prop rather than a design, and it made the same grid answer a click
@@ -496,11 +500,11 @@ export function FixturesListContainer({
 
   // Null outside the programmer, so the plain fixtures and groups lists are unaffected.
   const scope = useProgrammerScope()
-  // The editors' label line says where a value lands: *Local*, or the focused Look's name, which
+  // The editors' label line says where a value lands: *Yours*, or the focused Look's name, which
   // rides on the row store (it is the layer frame's `lookName`, so no second query). A null
-  // scope — the plain lists — writes to Local too: `useCellWriters` has no other live arm.
+  // scope — the plain lists — writes the same values under the word those lists use.
   const lookStore = useLookRowStore()
-  const scopeLabel = scope?.kind === 'layer' ? (lookStore?.lookName ?? 'Layer') : 'Local'
+  const scopeLabel = scope?.kind === 'layer' ? (lookStore?.lookName ?? 'Layer') : scope == null ? 'Local' : 'Yours'
   /**
    * The marquee's rows, read by the scope effect below without being one of its deps. A drag mints
    * a new rectangle many times a second and that must not re-run an effect keyed on the scope.
@@ -510,7 +514,7 @@ export function FixturesListContainer({
   // ── A scope switch drops the marquee to its rows ──────────────────────────────────────────────
   //
   // A marquee is a scope-local edit target: "these eight cells" means eight of *your* values in
-  // Local and eight of a Look's rows in a layer, so carrying one across a switch would aim the
+  // All or Yours and eight of a Look's rows in a layer, so carrying one across a switch would aim the
   // next edit at cells the operator picked while looking at something else. The *heads* are not
   // scope-local, though, and since the two selections became one they are the same state: clearing
   // the cells outright emptied `selectedRowIds` — the rows had been cleared when the cells were
@@ -930,7 +934,7 @@ export function FixturesListContainer({
   // `selectionEmpty` stays false and `useEditorOpen` never sees the edge it closes on. An open
   // popover is not inert in a read-only scope: `disabled` reaches the cell's *trigger*, never the
   // fields inside an already-open panel, and `useCellWriters` has no Output or template arm, so a
-  // commit from one falls through to a live write and puts literals in Local. Same hole the Spread
+  // commit from one falls through to a live write and puts values of the operator's own on. Same hole the Spread
   // and keyboard gates are written against, reached through a stale panel instead.
   //
   // **Not merely Radix's job.** A press on the scope band is an outside press, so at the desk the
@@ -958,17 +962,18 @@ export function FixturesListContainer({
   }, [scope, closeCellEditor])
 
   /**
-   * Backspace / Delete on a marquee: take the selected cells out of Local — the spreadsheet's
-   * "clear contents", and the one gesture the popovers have no button for. A cleared entry is
+   * Backspace / Delete on a marquee: take the operator's own values off the selected cells — the
+   * spreadsheet's "clear contents". A layer's value under one shows again; a selection only layers set
+   * is left alone, and *All* and *Yours* say so. A cleared entry is
    * what stops a value being recorded, so this is how a busked colour that should *not* go into
    * the cue is un-busked without touching the fixtures around it.
    *
-   * Local only (`cellKeyboardPermission`): Output is a read, and a Look layer's row draft has no
+   * All and Yours only (`cellKeyboardPermission`): Output is a read, and a Look layer's row draft has no
    * removal — `LookRowStore` exposes `setValue` alone — so rather than a key that silently does
    * nothing there, the gesture is not offered, and `cellClearKey` tells the toolbar so the hint
    * names it only where it works.
    *
-   * **It clears the cells' local effects too**, which is not a second gesture bolted on: the
+   * **It clears the cells' own effects too**, which is not a second gesture bolted on: the
    * programmer's own whole-desk Clear has always swept values and programmer-band FX together, and
    * an effect busked onto three cells was otherwise only removable one instance at a time in the
    * rail. `cellFx.ts` owns which effects qualify and why a partly-covered one is left alone;
@@ -980,25 +985,57 @@ export function FixturesListContainer({
   const clearCellFx = useClearCellFx(canClearCells)
   const clearSelectedCells = useCallback(() => {
     if (!canClearCells) return
-    const cells: { key: string; attribute: string }[] = []
-    const sheetCells = new Set<string>()
-    for (const { col, targets } of columnTargets) {
-      for (const outer of targets) {
-        for (const { target, resolution } of resolveTargetCells(outer, col)) {
-          for (const attribute of resolutionAttributeNames(resolution)) cells.push({ key: target.key, attribute })
-          sheetCells.add(sheetCellName(target.key, resolution))
-        }
+    const { cells, sheetCells } = propertiesOf(columnTargets)
+    const layerNames = new Set<string | null>()
+    let found = false
+    const own = cells.filter(({ key, attribute }) => {
+      const entry = recordedEntry(lightingApi.programmer.getKeyState(key, attribute).entry)
+      if (entry?.owner !== 'layers') {
+        if (entry) found = true
+        return true
       }
-    }
+      layerNames.add(entry.layer?.layerSource.name ?? null)
+      return false
+    })
     const cleared = new Set(cells.map(({ key, attribute }) => cellFxKey(key, attribute)))
     const step = cells.length > 0 ? clearCellsStep(cleared, sheetCells) : undefined
     const clear = () => {
-      for (const { key, attribute } of cells) writers.clearValue(key, attribute)
-      clearCellFx(cleared, step)
+      for (const { key, attribute } of own) writers.clearValue(key, attribute)
+      if (clearCellFx(cleared, step)) found = true
     }
     if (step) inHistoryStep(step, clear)
     else clear()
-  }, [canClearCells, clearCellFx, columnTargets, writers])
+    if (!found && layerNames.size > 0 && isOwnScope(scope)) toast.info(nothingOwnMessage(layerNames, 'Yours'))
+  }, [canClearCells, clearCellFx, columnTargets, scope, writers])
+
+  /**
+   * *Back to the Look* in a cell's editor: take off the own values that cover a layer's, over what an
+   * edit from that cell would write. Own values over nothing, and the cells' effects, stay.
+   */
+  const backToLook = useCallback(
+    (row: Row, col: ColumnKey) => {
+      const reach = cellSelection.isSelected(row.id, col)
+        ? columnTargets
+        : [
+            {
+              col,
+              targets: row.kind !== 'divider' && selection.isSelected(row.id) ? selectedTargets : rowWriteTargets(row),
+            },
+          ]
+      const { cells, sheetCells } = propertiesOf(reach)
+      const covering = cells.filter(
+        ({ key, attribute }) => localEntry(lightingApi.programmer.getKeyState(key, attribute))?.layer != null,
+      )
+      if (covering.length > 0) {
+        const cleared = new Set(covering.map(({ key, attribute }) => cellFxKey(key, attribute)))
+        inHistoryStep(clearCellsStep(cleared, sheetCells), () => {
+          for (const { key, attribute } of covering) writers.clearValue(key, attribute)
+        })
+      }
+      closeCellEditor()
+    },
+    [cellSelection, closeCellEditor, columnTargets, selectedTargets, selection, writers],
+  )
 
   // Continuous drag commits (slider/colour/position editors fire per pointer
   // move) are throttled to ~30Hz with a trailing call, because each commit
@@ -1737,8 +1774,8 @@ export function FixturesListContainer({
   // to the right edge. Its left cluster, the heads chip and the mask, is the bar's (`heads` below).
   // There is no cell Clear any more (D7): Release's cell arm is the same gesture as ⌫. Its heads
   // arm (fixture-fx-sheets plan D18) is one `clearTarget` per target — Locate's targets, a group row
-  // the group and an element row that head — live in Local and Output, and refused with the reason
-  // while a Look or palette layer is focused, where writes go to the layer and a Local wipe would
+  // the group and an element row that head — live in All, Yours and Output, and refused with the reason
+  // while a Look or palette layer is focused, where writes go to the layer and a wipe of your own would
   // surprise.
   const cellCopy = cellActionCopy(scope, focusedPalette != null, cellCount)
   const programmerActions =
@@ -1769,7 +1806,7 @@ export function FixturesListContainer({
           targets={releaseTargets}
           wordClass={ROW_C_VERB_WORD_CLASS}
           disabledReason={
-            scope?.kind === 'layer' ? `Release clears Local — focus Local first; edits here go to ${scopeLabel}` : undefined
+            scope?.kind === 'layer' ? `Release takes your own values off — switch to All first; edits here go to ${scopeLabel}` : undefined
           }
           cells={{
             count: cellCount,
@@ -1891,6 +1928,7 @@ export function FixturesListContainer({
           onToggleExpand={handleToggleExpand}
           onBeginCellEdit={handleBeginCellEdit}
           onCellCommit={handleCellCommit}
+          onBackToLook={backToLook}
           batchFor={batchFor}
           scopeLabel={scopeLabel}
           // The route's, as a number, for the **programmer alone** — what the popup's Palettes band
@@ -1927,6 +1965,21 @@ export function FixturesListContainer({
       <GroupDetailModal groupName={infoGroupName} onClose={() => setInfoGroupName(null)} />
     </div>
   )
+}
+
+/** Every head and property these cells stand for, and the cells' names for the history. */
+function propertiesOf(columns: readonly SpreadColumn[]) {
+  const cells: { key: string; attribute: string }[] = []
+  const sheetCells = new Set<string>()
+  for (const { col, targets } of columns) {
+    for (const outer of targets) {
+      for (const { target, resolution } of resolveTargetCells(outer, col)) {
+        for (const attribute of resolutionAttributeNames(resolution)) cells.push({ key: target.key, attribute })
+        sheetCells.add(sheetCellName(target.key, resolution))
+      }
+    }
+  }
+  return { cells, sheetCells }
 }
 
 /**

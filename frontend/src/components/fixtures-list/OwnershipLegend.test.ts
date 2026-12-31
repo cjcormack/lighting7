@@ -4,7 +4,7 @@
 import { createElement } from 'react'
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { OwnershipKey, OwnershipLegend } from './OwnershipLegend'
+import { OwnershipKey, OwnershipLegend, ValuesKey, ValuesLegend } from './OwnershipLegend'
 import { OWNERSHIP_LABELS } from './ownership'
 import { LEGEND_GLOSS, LEGEND_ORDER, LEGEND_SHORT, LENS_HELD_GLOSS } from './ownershipLegendModel'
 
@@ -40,6 +40,24 @@ describe('the legend keys the FX lens chip', () => {
       const chips = [...container.querySelectorAll('.bg-violet-500, .line-through')]
       expect(chips.map((c) => c.classList.contains('line-through'))).toEqual([false, true])
       expect(container.textContent).toContain(LENS_HELD_GLOSS)
+      unmount()
+    }
+  })
+})
+
+/** *All* and *Yours* edge a cell by where its value came from, so their key teaches those edges. */
+describe('the key under All and Yours', () => {
+  it('teaches your edge, a Look’s and your corner over a Look, in the footer and the phone key', () => {
+    for (const element of [createElement(ValuesLegend), createElement(ValuesKey)]) {
+      const { container, unmount } = render(element)
+      const html = container.innerHTML
+      expect(html).toContain('inset_3px_0_0_var(--color-blue-400)')
+      expect(html).toContain('inset_3px_0_0_var(--color-violet-400)')
+      expect(container.querySelectorAll('[data-covered-corner]')).toHaveLength(1)
+      expect(container.textContent).toContain('A Look sets it')
+      // Drawn on the cells the programmer holds nothing on.
+      expect(html).toContain('ring-sky-500/40')
+      expect(container.textContent).toContain('Nothing asserts it')
       unmount()
     }
   })

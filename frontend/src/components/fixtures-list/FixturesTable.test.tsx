@@ -59,7 +59,7 @@ vi.mock('../../api/lightingApi', async () => {
 // The programmer's scope, driven directly rather than through its provider — that one needs a
 // Redux store, and what is under test here is how a *cell* renders per scope.
 const scopeState = vi.hoisted(() => ({
-  current: null as null | { kind: 'output' | 'local' | 'layer'; layerId?: number },
+  current: null as null | { kind: 'all' | 'yours' | 'output' | 'layer'; layerId?: number },
 }))
 const scopeActions = vi.hoisted(() => ({
   setScope: vi.fn(),
@@ -783,7 +783,7 @@ describe('FixturesTable scopes', () => {
   it('refuses the edit through the keyboard too, not only the pointer', () => {
     // The pointer guard is `pointer-events-none` on the wrapper; the trigger stays tabbable, so
     // Tab-then-Enter would otherwise open an editor whose commit falls through `useCellWriters`
-    // to a **live** write — literals in Local, on a grid drawing itself as a read.
+    // to a **live** write — values of the operator's own, on a grid drawing itself as a read.
     scopeState.current = { kind: 'layer', layerId: 7 }
     focusedPalette.current = paletteLayer()
     render(<Harness />)
@@ -898,18 +898,30 @@ describe('FixturesTable scopes', () => {
     expect(scopeActions.setScope).not.toHaveBeenCalled()
   })
 
-  it('jumps a programmer-owned cell to Local, so every tint has a destination', () => {
+  it('jumps a programmer-owned cell to Yours, so every tint has a destination', () => {
     scopeState.current = { kind: 'output' }
     ownership.current = {
       dimmer: { source: 'programmer', touched: true, isUniform: true, owners: ['web'] },
     }
     render(<Harness />)
     fireEvent.click(jumpButton()!)
-    expect(scopeActions.setScope).toHaveBeenCalledWith({ kind: 'local' })
+    expect(scopeActions.setScope).toHaveBeenCalledWith({ kind: 'yours' })
   })
 
-  it('offers no jump in Local scope — there is nowhere left to go', () => {
-    scopeState.current = { kind: 'local' }
+  it('says a parked or FX-driven cell is one beside where its value came from', () => {
+    scopeState.current = { kind: 'all' }
+    heldBack.holds = new Set(['a|dimmer'])
+    ownership.current = { dimmer: { source: 'parked', touched: true, isUniform: true, owners: ['web'] } }
+    const { unmount } = render(<Harness />)
+    expect(cellWrapper()).toHaveAttribute('title', '78%, your own. No Look sets it. Parked — the rig ignores everything below it')
+    unmount()
+    ownership.current = { dimmer: { source: 'fx', touched: true, isUniform: true, owners: ['web'] } }
+    render(<Harness />)
+    expect(cellWrapper().title).toMatch(/No Look sets it\. FX/)
+  })
+
+  it('offers no jump in All — there is nowhere left to go', () => {
+    scopeState.current = { kind: 'all' }
     ownership.current = {
       dimmer: {
         source: 'cue',
@@ -1525,7 +1537,7 @@ describe('FixturesTable — a palette reference’s mark (palette-references pla
   const whole = { paletteUuid: 'dsr', name: 'DSR Focus', count: 1, of: 1, severalPalettes: false }
 
   it('draws your reference with the teal edge, the pill naming the palette, and whose it is on hover', () => {
-    scopeState.current = { kind: 'local' }
+    scopeState.current = { kind: 'all' }
     ownership.current = { dimmer: { source: 'programmer', touched: true, isUniform: true, owners: ['web'], reference: whole } }
     render(<Harness />)
     expect(pill()).toHaveTextContent('DSR Focus')
@@ -1537,7 +1549,7 @@ describe('FixturesTable — a palette reference’s mark (palette-references pla
   })
 
   it('counts the heads on a row that is partly references, with a dashed edge', () => {
-    scopeState.current = { kind: 'local' }
+    scopeState.current = { kind: 'all' }
     ownership.current = {
       dimmer: { source: 'programmer', touched: true, isUniform: true, owners: ['web'], reference: { ...whole, count: 2, of: 4 } },
     }
@@ -1548,7 +1560,7 @@ describe('FixturesTable — a palette reference’s mark (palette-references pla
   })
 
   it('dashes the pill of a reference that no longer resolves, and says why', () => {
-    scopeState.current = { kind: 'local' }
+    scopeState.current = { kind: 'all' }
     ownership.current = {
       dimmer: {
         source: 'programmer',

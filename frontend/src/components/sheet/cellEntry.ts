@@ -59,7 +59,7 @@ export function orderedSelectedCells<C extends string>(
 export interface CellKeyboardPermission {
   /** Enter / a character: the cell's own editor is opened over the selection and its commit taken. */
   entry: boolean
-  /** Backspace / Delete: the selected cells — values and the local effects on them — are taken out of Local. */
+  /** Backspace / Delete: the operator's own values and effects come off the selected cells. */
   clear: boolean
 }
 

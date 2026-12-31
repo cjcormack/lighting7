@@ -6,7 +6,7 @@ vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).li
 
 import { buildRows } from './rowModel'
 import { buildRowCells } from './useRowValues'
-import { cellValueFromParts, isLocalEntry, stagedPartFor } from './scopedCellValue'
+import { cellValueFromParts, localEntry, stagedPartFor } from './scopedCellValue'
 import {
   chan,
   colourProp,
@@ -58,7 +58,7 @@ describe('cellValueFromParts', () => {
   it('distinguishes a set zero from unset', () => {
     const cell = cellFor([makeFixture('spot', [sliderProp('dimmer', 'dimmer', chan(10))])], 'dimmer')
     const value = cellValueFromParts(cell.resolutions, partsFor(cell, { 'spot.dimmer': level(0) }))
-    // The whole point of Local scope: a zero the operator set is a value, and reads as one.
+    // The whole point of All and Yours: a zero the operator set is a value, and reads as one.
     expect(value).toEqual({ kind: 'slider', min: 0, max: 0, isUniform: true })
   })
 
@@ -172,39 +172,45 @@ describe('stagedPartFor', () => {
   })
 })
 
-describe('isLocalEntry', () => {
+describe('localEntry', () => {
   const entry = (owner: string) => ({
     entry: { targetKey: 'a', attribute: 'dimmer', value: '120', owner, touched: true, owners: [owner] },
   })
 
   it('is true for a value the operator set', () => {
-    expect(isLocalEntry(entry('web'))).toBe(true)
-    expect(isLocalEntry(entry('surface'))).toBe(true)
+    expect(localEntry(entry('web'))).toBeDefined()
+    expect(localEntry(entry('surface'))).toBeDefined()
   })
 
   it('is false for a value a Look layer put there', () => {
-    expect(isLocalEntry(entry('layers'))).toBe(false)
+    expect(localEntry(entry('layers'))).toBeUndefined()
+  })
+
+  it('is the operator’s value under a check, never the check’s', () => {
+    const checked = entry('check').entry
+    expect(localEntry({ entry: checked })).toBeUndefined()
+    expect(localEntry({ entry: { ...checked, value: '255', underCheck: { value: '140', owner: 'web', touched: true } } })).toMatchObject({ value: '140', owner: 'web' })
   })
 
   it('is false when nothing holds the key', () => {
-    expect(isLocalEntry(undefined)).toBe(false)
-    expect(isLocalEntry({})).toBe(false)
+    expect(localEntry(undefined)).toBeUndefined()
+    expect(localEntry({})).toBeUndefined()
   })
 
   it('does not consult provenance, which lies under blind and under park', () => {
     // Blind gates the programmer out of the merge, so provenance reports whatever is beneath it;
     // a parked property reports PARKED. The entry is still what Record would take.
     expect(
-      isLocalEntry({
+      localEntry({
         ...entry('web'),
         provenance: { targetKey: 'a', attribute: 'dimmer', source: 'CUE', cueId: 4 },
       }),
-    ).toBe(true)
+    ).toBeDefined()
     expect(
-      isLocalEntry({
+      localEntry({
         ...entry('web'),
         provenance: { targetKey: 'a', attribute: 'dimmer', source: 'PARKED' },
       }),
-    ).toBe(true)
+    ).toBeDefined()
   })
 })

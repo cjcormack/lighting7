@@ -1294,6 +1294,17 @@ class ProgrammerStore : ProgrammerReads {
     fun layerRankOf(slot: Slot): Int? =
         if (slot.owner == ProgrammerOwner.LAYERS) (slot.seq - LAYER_SEQ_BASE).toInt() else null
 
+    /**
+     * The layer that wrote [entry]'s layer slot and its value, winning or not. [contributing] is
+     * [layers]' [contributing][List.contributing] list. Null where no layer sets the key.
+     */
+    fun layerValueOf(
+        entry: EntryView,
+        contributing: List<ProgrammerLayer>,
+    ): Pair<ProgrammerLayer, CueAssignmentResolver.AttributeValue>? = entry.slots.firstNotNullOfOrNull { slot ->
+        layerRankOf(slot)?.let(contributing::getOrNull)?.let { it to slot.value.resolved }
+    }
+
     /** Snapshot of every sideband entry. Cold path. */
     fun channelEntries(): List<ChannelEntryView> = buildList {
         for ((packed, holder) in channels) {

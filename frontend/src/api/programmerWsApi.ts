@@ -2,7 +2,7 @@ import type { PaletteReference } from './paletteReference'
 import type { CycleUnit } from '../lib/fxSpeed'
 import type { Timing } from './fxApi'
 import { startSpan } from '@sentry/react'
-import type { CueTarget, LayerSource } from './cuesApi'
+import type { CueTarget, LayerSource, LayerValue } from './cuesApi'
 import type { InternalApiConnection } from './internalApi'
 import type { Subscription } from './subscription'
 import { sendGesture } from './wsGesture'
@@ -76,6 +76,25 @@ export interface ProgrammerEntry {
    * (lighting7 palette-references plan D6). `value` is still the resolved literal.
    */
   reference?: PaletteReference
+  /**
+   * What the layer stack gives this property, where it gives anything: the winning value itself while
+   * `owner` is `layers`, else the value the winning one covers.
+   */
+  layer?: LayerValue
+  /** The operator's value a check holds the head over, which Record takes. Only while `owner` is `check`. */
+  underCheck?: Pick<ProgrammerEntry, 'value' | 'owner' | 'touched' | 'sourceGroup' | 'reference'>
+}
+
+/**
+ * [entry] as Record reads it: a check's value is never the show's, so what lies under one stands in for
+ * it — the operator's own, else the layers', else nothing.
+ */
+export function recordedEntry(entry: ProgrammerEntry | undefined): ProgrammerEntry | undefined {
+  if (entry?.owner !== 'check') return entry
+  const { targetKey, attribute, layer, underCheck } = entry
+  const owners = entry.owners.filter((owner) => owner !== 'check')
+  if (underCheck) return { targetKey, attribute, owners, layer, ...underCheck }
+  return layer && { targetKey, attribute, owners, layer, value: layer.value, owner: 'layers', touched: false }
 }
 
 /**
@@ -937,6 +956,10 @@ const entrySignature = (e: ProgrammerEntry) =>
     e.reference?.paletteUuid ?? null,
     e.reference?.name ?? null,
     e.reference?.unresolved ?? null,
+    e.layer?.layerId ?? null,
+    e.layer?.layerSource ?? null,
+    e.layer?.value ?? null,
+    e.underCheck ?? null,
   ])
 
 // The layer fields belong here: a key can move from "the cue" to "the cue's Warm Wash layer"
@@ -1196,6 +1219,7 @@ export function createProgrammerApi(conn: InternalApiConnection): ProgrammerApi 
       owner: 'web',
       touched: true,
       owners,
+      layer: existing?.layer,
     })
     notifyKeys([key])
     notifyState()
@@ -1203,8 +1227,20 @@ export function createProgrammerApi(conn: InternalApiConnection): ProgrammerApi 
 
   const applyLocalClear = (message: ProgrammerEntryClearedIncoming) => {
     const key = programmerKey(message.targetKey, message.attribute)
-    if (!entries.has(key)) return
-    entries.drop(key)
+    const existing = entries.get(key)
+    if (existing == null) return
+    if (!isReleasableOwner(existing.owner)) {
+      if (existing.underCheck == null) return
+      entries.put(key, { ...existing, underCheck: undefined })
+      notifyKeys([key])
+      notifyState()
+      return
+    }
+    // The layer's value underneath shows at once, as it will in the desk's own answer.
+    if (existing.layer) {
+      const { targetKey, attribute, layer } = existing
+      entries.put(key, { targetKey, attribute, value: layer.value, owner: 'layers', touched: false, owners: ['layers'], layer })
+    } else entries.drop(key)
     notifyKeys([key])
     notifyState()
   }

@@ -83,7 +83,9 @@ Each (fixture, attribute) holds a small **recency-ordered stack** of per-owner s
 
 Owners: `web` (busking UI + `updateChannel` shim), `surface` (MIDI faders), `flash` (flash press/release — separate from `surface` so releasing a flash restores the fader or busked level underneath), `preset:{id}` (one per preset, previews use a synthetic negative id), `locate`, `unpark` (park-release hand-down), `include` (cue contents loaded by [Include](#record--include--update); its slot survives underneath a later operator write, which is how Update tells an edit from an untouched include), and `check` (the light a check holds up, and *Alone*'s dark on the rest: `docs/check-engineering.md`).
 
-**A check never reaches the show** (phone-views plan D16, P1). `ProgrammerSnapshot.of`, which Record (both sources), Update and palette Record read, drops every `check` slot and reads what lies under it, so an operator's value under a check is recorded and the check's is not; a sideband channel under a `check` slot is valued without it (`LayerResolver.beneath`), so an operator's raw channel under *Alone* is recorded too. `clearedSinceInclude` ignores a `check` slot, and palette Record's reference-in-place passes over one to the slot under it. A Release or `clearEntry` leaves `check` slots, as it leaves a layer's: a check leaves by its *End*. The programmer's own state frame still lists the slots, owned by `check`.
+**A check never reaches the show** (phone-views plan D16, P1). `ProgrammerSnapshot.of`, which Record (both sources), Update and palette Record read, drops every `check` slot and reads what lies under it, so an operator's value under a check is recorded and the check's is not; a sideband channel under a `check` slot is valued without it (`LayerResolver.beneath`), so an operator's raw channel under *Alone* is recorded too. `clearedSinceInclude` ignores a `check` slot, and palette Record's reference-in-place passes over one to the slot under it. A Release or `clearEntry` leaves `check` slots, as it leaves a layer's: a check leaves by its *End*. The programmer's own state frame still lists the slots, owned by `check`, with the operator's value under one as `underCheck`, so the grid shows what Record takes.
+
+**An own value keeps the layer's under it** (looks-in-cues plan D2). The layer stack's slot (`layers`) stays in the store beneath a later write, so releasing the operator's slot gives the Look's value back. `ProgrammerStore.layerValueOf` reads it, and each programmer entry's `layer` sends it with the layer it is credited to: the top one of `ProgrammerLayerStack`'s `contributing()` layers that sets the key, a disabled layer or one at amount 0 never named. Provenance credits a layer's value by the same list.
 
 One deliberate exception: **all Locate targets share the single `locate` owner**, so locate-vs-locate overlap (releasing a group locate while a member is individually located) is *not* resolved by the store's fallback — same-owner writes overwrite each other. `LocateManager` keeps its own re-assert loop for that case, which also re-resolves locate values and drops stale targets on the way. An operator edit to a located fixture ends its Locate, re-owning its `locate` slots as `web` in place (`docs/fx-engineering.md` §"Locate as a starting point").
 
@@ -489,6 +491,10 @@ names the row it came from **before group expansion** (`sourceTargetType` / `sou
 `Assignment.sourceTarget`): a group's own row has become one row per member by the cook, and the grid
 draws and edits it on the group's row from this. The write is a stored PATCH of the whole
 `attributeAssignments` list and composes nothing: a live cue lands it on its next first hold (P2).
+A cooked own row over a layer's value carries `covers` `{layerId, layerSource, value}`: the top layer that
+sets the key, and what the layers alone give it (looks-in-cues plan D2). A head's own row over its group's
+own row also carries `coversRow` `{targetType, targetKey, value}`: taken off, the head goes back to that row
+and not to the layer. It is worked out by each cook, so an edit of the Look moves it.
 
 ### Fade weight
 

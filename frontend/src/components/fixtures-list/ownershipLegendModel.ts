@@ -57,6 +57,29 @@ export const LEGEND_ORDER: readonly CellOwnershipSource[] = [
 ]
 
 /**
+ * The key for *All* and *Yours*, whose cells say where each value came from rather than which part of
+ * the engine won the rig.
+ */
+export type ValuesLegendKey = 'own' | 'layer' | 'covers'
+
+export const VALUES_LEGEND_ORDER: readonly ValuesLegendKey[] = ['own', 'layer', 'covers']
+
+export const VALUES_LEGEND_SHORT: Record<ValuesLegendKey, string> = {
+  own: 'You',
+  layer: 'A Look',
+  covers: 'You, over a Look',
+}
+
+export const VALUES_LEGEND_GLOSS: Record<ValuesLegendKey, string> = {
+  own: 'You set it',
+  layer: 'A Look sets it',
+  covers: 'You set it over a Look, named in the cell',
+}
+
+/** The marks *All* and *Yours* share with the ownership key, after their own. */
+export const VALUES_LEGEND_MARKS: readonly CellOwnershipSource[] = ['cue', 'fx', 'parked', 'baseline']
+
+/**
  * The key for **layer scope**, where the ownership colours are switched off entirely.
  *
  * A separate list rather than extra entries in the one above, because it describes a different

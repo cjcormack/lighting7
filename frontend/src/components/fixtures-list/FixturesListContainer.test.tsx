@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode } from 'react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { CellSelection } from '../sheet/useCellSelection'
@@ -110,6 +111,8 @@ vi.mock('@/store/fixtureFx', async (importOriginal) => ({
 }))
 /** Every `programmer.clearTarget` *Release n* sent — the frame the desk's W2 answers. */
 const releaseFrames = vi.hoisted(() => ({ calls: [] as unknown[][] }))
+/** What the programmer holds, by `target·property`. */
+const held = vi.hoisted(() => ({ entries: new Map<string, unknown>() }))
 /** The channel store *Lit* reads, which a test drives; empty and silent by default. */
 const channels = vi.hoisted(() => ({
   values: new Map<string, number>(),
@@ -129,7 +132,9 @@ vi.mock('@/api/lightingApi', async () => {
             releaseFrames.calls.push(args)
             return Promise.resolve({ targetType: args[0], targetKey: args[1], values: 1, fx: 0, partial: [] })
           }
-        : target[prop],
+        : prop === 'getKeyState'
+          ? (key: string, attribute: string) => ({ entry: held.entries.get(`${key}·${attribute}`) })
+          : target[prop],
   })
   const channelApi = {
     getAll: () => channels.values,
@@ -167,9 +172,9 @@ vi.mock('@/store/selection', () => ({
 // the viewport's height; jsdom has no `matchMedia`, and a desk is tall.
 vi.mock('../../hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 /** Every planned write the container applied, as `target key · commit kind`. */
-const writes = vi.hoisted(() => ({ list: [] as string[] }))
+const writes = vi.hoisted(() => ({ list: [] as string[], cleared: [] as string[] }))
 vi.mock('./useCellWriters', () => ({
-  useCellWriters: () => ({}),
+  useCellWriters: () => ({ clearValue: (key: string, attribute: string) => writes.cleared.push(`${key}·${attribute}`) }),
   applyInOneStep: (_writers: unknown, planned: { target: { key: string }; commit: { kind: string } }[]) => {
     for (const write of planned) writes.list.push(`${write.target.key}·${write.commit.kind}`)
   },
@@ -180,11 +185,11 @@ vi.mock('./useCellWriters', () => ({
 const pointer = vi.hoisted(() => ({ coarse: false }))
 vi.mock('@/hooks/useCoarsePointer', () => ({ useCoarsePointer: () => pointer.coarse }))
 /** The gate under test: `enabled`, which decides whether the FX subscription is mounted at all. */
-const clearCellFx = vi.hoisted(() => ({ enabled: undefined as boolean | undefined }))
+const clearCellFx = vi.hoisted(() => ({ enabled: undefined as boolean | undefined, found: false }))
 vi.mock('./useClearCellFx', () => ({
   useClearCellFx: (enabled: boolean) => {
     clearCellFx.enabled = enabled
-    return () => {}
+    return () => clearCellFx.found
   },
 }))
 // The selection toolbar and the cell verbs are store-connected and have suites of their own;
@@ -271,6 +276,7 @@ const table = vi.hoisted(() => ({
   rowClick: null as ((id: RowId, e: React.MouseEvent) => void) | null,
   /** The scroller's own empty-space clear, which passes no event. */
   backgroundClear: null as (() => void) | null,
+  backToLook: null as ((row: Row, col: ColumnKey) => void) | null,
   cellCommit: null as ((row: Row, col: ColumnKey, commit: CellCommit) => void) | null,
   /** The *Add* latch the container handed the table's marquee. */
   addLatch: undefined as boolean | undefined,
@@ -281,6 +287,7 @@ vi.mock('./FixturesTable', () => ({
     cellSelection: CellSelection<ColumnKey>
     onBeginCellEdit: (row: Row, col: ColumnKey, event?: CellClickEvent) => void
     onCellCommit: (row: Row, col: ColumnKey, commit: CellCommit) => void
+    onBackToLook?: (row: Row, col: ColumnKey) => void
     onRowClick: (id: RowId, e: React.MouseEvent) => void
     onToggleExpand: (row: Row, options?: { level?: boolean }) => void
     onBackgroundClick?: (event?: CellClickEvent) => void
@@ -295,6 +302,7 @@ vi.mock('./FixturesTable', () => ({
     table.toggleExpand = props.onToggleExpand
     table.beginCellEdit = props.onBeginCellEdit
     table.cellCommit = props.onCellCommit
+    table.backToLook = props.onBackToLook ?? null
     table.rowClick = props.onRowClick
     table.backgroundClear = () => props.onBackgroundClick?.()
     table.addLatch = props.addLatch
@@ -942,7 +950,7 @@ describe('FixturesListContainer with a toolbar control focused', () => {
 /**
  * A scope switch under a marquee (multi-screen session 1 follow-up A).
  *
- * The cells are scope-local and must go — eight cells in Local are eight of *your* values, and in a
+ * The cells are scope-local and must go — eight cells in All are eight of *your* values, and in a
  * layer they are eight of a Look's rows. The *heads* are not, and since the two selections became
  * one, clearing the cells outright emptied `selectedRowIds`: the bridge published `set([])` and
  * every other screen's target band and family pill went with it. So the switch converts the
@@ -950,7 +958,7 @@ describe('FixturesListContainer with a toolbar control focused', () => {
  */
 describe('FixturesListContainer across a programmer scope switch', () => {
   it('drops a marquee to its rows rather than to nothing', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     const { rerender } = render(
       <FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership />,
     )
@@ -969,7 +977,7 @@ describe('FixturesListContainer across a programmer scope switch', () => {
 
   it('does not re-mint the cells on the way back', () => {
     // The reverse direction: with the marquee already converted there is nothing left to convert,
-    // so switching back to Local leaves the rows exactly as they are and writes nothing.
+    // so switching back to All leaves the rows exactly as they are and writes nothing.
     // A fresh element each time: React bails out of re-rendering a reference-equal one, and the
     // scope here is read through a mocked hook rather than through context, so a bail-out would
     // mean the switch never reached the component at all and the test would pass vacuously.
@@ -983,7 +991,7 @@ describe('FixturesListContainer across a programmer scope switch', () => {
     expect(screen.getByTestId('cell')).toHaveTextContent('0 cells')
     rowSelection.setSelection.mockClear()
 
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     rerender(view())
 
     expect(rowSelection.setSelection).not.toHaveBeenCalled()
@@ -998,12 +1006,12 @@ describe('FixturesListContainer across a programmer scope switch', () => {
  * `selectionEmpty` (this row is outside the selection) closes an editor on its false→true edge.
  * Converting the marquee to rows keeps the editor's row selected, so the edge never comes — and an
  * open panel is *not* inert in a read-only scope: `disabled` reaches the cell's trigger, never the
- * fields inside an open popover, and `useCellWriters` has no Output or template arm, so a commit falls through to a live write into
- * Local. The close has to be said rather than fall out of the selection going away.
+ * fields inside an open popover, and `useCellWriters` has no Output or template arm, so a commit falls through to a live write.
+ * The close has to be said rather than fall out of the selection going away.
  */
 describe('FixturesListContainer closes an open cell editor on a scope switch', () => {
   it('asks the table to close whichever editor is open', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     table.editorOpen = true
     const view = () => (
       <FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership />
@@ -1021,7 +1029,7 @@ describe('FixturesListContainer closes an open cell editor on a scope switch', (
   it('asks for no close when the switch happens with no editor open', () => {
     // The request is a one-shot the table drops on the next commit, and a standing one re-opens
     // the editor it names — so a scope switch must not mint one for a cell nobody was editing.
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     table.editorOpen = false
     const view = () => (
       <FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership />
@@ -1038,13 +1046,66 @@ describe('FixturesListContainer closes an open cell editor on a scope switch', (
 
 describe('FixturesListContainer — a Colour cell on the programmer', () => {
   it('opens its own popover on Enter', () => {
-    programmerScope.value = { kind: 'local' }
+    programmerScope.value = { kind: 'all' }
     // The row the request names must be on screen, or the container scrolls rather than opens.
     table.editorOpen = true
     render(<FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership />)
     fireEvent.click(screen.getByTestId('colour-cell'))
     fireEvent.keyDown(window, { key: 'Enter' })
     expect(table.keyboardOpens.map((open) => open.col)).toEqual(['colour'])
+  })
+})
+
+describe('own values over a Look on the programmer', () => {
+  const look = { layerId: 4, layerSource: { kind: 'LOOK', id: 9, uuid: 'u9', name: 'Whole Stage' }, value: '191' }
+  const layerOnly = { value: '191', owner: 'layers', layer: look }
+  const grid = () => <FixturesListContainer projectId={1} grouped={false} selectionScope="programmer" showOwnership />
+  beforeEach(() => {
+    held.entries.clear()
+    writes.cleared.length = 0
+    clearCellFx.found = false
+    vi.mocked(toast.info).mockClear()
+    programmerScope.value = { kind: 'all' }
+  })
+  afterEach(() => held.entries.clear())
+
+  it('⌫ on a cell only a Look sets sends nothing and says why', () => {
+    held.entries.set('a·dimmer', layerOnly)
+    render(grid())
+    fireEvent.click(screen.getByTestId('cell'))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(writes.cleared).toEqual([])
+    expect(toast.info).toHaveBeenCalledWith('Nothing of your own to take off here — Whole Stage sets it')
+  })
+
+  it('⌫ says nothing where it stopped an effect of yours', () => {
+    held.entries.set('a·dimmer', layerOnly)
+    clearCellFx.found = true
+    render(grid())
+    fireEvent.click(screen.getByTestId('cell'))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it('⌫ takes an own value off, and leaves the Look’s cells beside it alone', () => {
+    held.entries.set('a·dimmer', { value: '140', owner: 'web', layer: look })
+    held.entries.set('a·rgbColour', { ...layerOnly, value: '#ff0000' })
+    render(grid())
+    fireEvent.click(screen.getByTestId('cell'))
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true })
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(writes.cleared).toEqual(['a·dimmer'])
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it('Back to the Look clears the selection’s own values that cover one, and only those', () => {
+    held.entries.set('a·dimmer', { value: '140', owner: 'web', layer: look })
+    held.entries.set('a·rgbColour', { value: '#ff0000', owner: 'web' })
+    render(grid())
+    fireEvent.click(screen.getByTestId('cell'))
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true })
+    act(() => table.backToLook!(table.rows[0], 'dimmer'))
+    expect(writes.cleared).toEqual(['a·dimmer'])
   })
 })
 
@@ -1066,7 +1127,7 @@ describe('Release over a row selection on the programmer (fixture-fx-sheets plan
     )
     const release = screen.getByRole('button', { name: 'Release the 1 head' })
     expect(release).toBeDisabled()
-    expect(release.getAttribute('title')).toMatch(/Release clears Local/)
+    expect(release.getAttribute('title')).toMatch(/Release takes your own values off/)
     unmount()
     // The unmount dropped the list's selection.
     rowSelection.ids = new Set(['fixture:a'])

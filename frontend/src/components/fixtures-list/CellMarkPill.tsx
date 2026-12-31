@@ -1,6 +1,7 @@
 import { Layers, Palette } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { referencePillText } from './ownership'
+import { cellValueText, referencePillText } from './ownership'
+import type { CellCovers } from './scopedCellValue'
 import type { CellReference } from './useRowOwnership'
 
 /** The pill's shape, shared by both kinds so neither reads louder than the other. */
@@ -35,6 +36,28 @@ export function ReferencePill({
       <Palette aria-hidden className="size-[11px] shrink-0" />
       <span className="truncate">{text}</span>
     </span>
+  )
+}
+
+/** The pill naming the layer under an own value, with what it has: *Whole Stage 75%*. */
+export function CoveredPill({ covers }: { covers: CellCovers }) {
+  const name = covers.name ?? 'Looks'
+  return (
+    <span data-covered-pill className={cn(PILL_CLASS, 'bg-violet-400/15 text-violet-700 dark:text-violet-300')}>
+      <Layers aria-hidden className="size-[11px] shrink-0" />
+      <span className="truncate">{covers.name != null && covers.value ? `${name} ${cellValueText(covers.value)}` : name}</span>
+    </span>
+  )
+}
+
+/** The violet corner of an own value with a layer's under it. Top-left: the other corners hold marks. */
+export function CoveredCorner() {
+  return (
+    <span
+      data-covered-corner
+      aria-hidden
+      className="pointer-events-none absolute top-0 left-0 size-2.5 rounded-tl-sm bg-violet-400 [clip-path:polygon(0_0,100%_0,0_100%)]"
+    />
   )
 }
 

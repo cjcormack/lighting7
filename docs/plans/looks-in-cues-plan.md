@@ -142,7 +142,7 @@ before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | One editable grid | planned | | | |
+| 1 | One editable grid | in review | `t3/looks-in-cues-session-1-one-editable` | | |
 | 2 | Put into the Look | planned | | | |
 | 3 | A level on each Look | planned | | | |
 | 4 | A Look's FX in one cue | planned | | | |
@@ -164,7 +164,7 @@ Takes D1, D2 and D11's part of D2.
   a violet edge, your own a blue one, and your own over a Look's a violet corner. The cell names the Look and
   its value.
 - **Editing:** a value typed in *All* over a Look's cell starts from the Look's value and lands as your own.
-  *Back to the Look* is on the cell, and ⌫ does the same. ⌫ on a cell only a Look sets does nothing and says
+  *Back to the Look* is in the cell's editor, and ⌫ does the same. ⌫ on a cell only a Look sets does nothing and says
   why.
 - **The cue editor (D11):** the same corner, name and *Back to the Look*.
 - **Claude (D11):** the tools that read a cue and the programmer say what an own value covers.
@@ -176,7 +176,7 @@ Takes D1, D2 and D11's part of D2.
 - **Docs:** `docs/lighting-composition-model.md`, `docs/websocket-engineering.md`, `docs/api-reference.md`,
   `docs/mcp-engineering.md`, `docs/glossary.md` (*All* and *Yours*, P11), `frontend/docs/ui-programmer.md`
   §"The programmer's scoped grid", `frontend/docs/ui-show.md` §"The cue editor".
-- **Checks:** `fx.*`, `routes.*`, `plugins.*` and `ai.*`; `npm run check:quick`.
+- **Checks:** `fx.*`, `routes.*`, `plugins.*`, `ai.*` and `mcp.*`, which holds the tool tests; `npm run check:quick`.
 
 ### Session 2 — Put into the Look
 

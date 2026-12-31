@@ -17,6 +17,9 @@ import uk.me.cormack.lighting7.ai.ToolExecutionResult
 import uk.me.cormack.lighting7.auth.AuthenticatedUser
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver
+import uk.me.cormack.lighting7.fx.ProgrammerOwner
+import uk.me.cormack.lighting7.fx.ProgrammerWriter
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLooks
@@ -268,6 +271,29 @@ class McpProgrammerToolsTest : RouteIntegrationTest() {
         assertEquals("false", ok("set_blind", """{"blind":false}""")["blind"]!!.jsonPrimitive.content)
         assertEquals(listOf(200, 100), listOf(level(1), level(2)))
 
+    }
+
+    @Test
+    fun `get_current_state names the Look an own value covers, and its value there`() {
+        patchRig()
+        ok("create_look", """{"name":"Whole Stage","values":[{"target":{"type":"group","key":"FOH"},"attribute":"dimmer","value":"dmx:191"}],"apply":true}""")
+        ok("set_programmer", """{"targets":[{"type":"fixture","key":"foh-1"}],"values":[{"attribute":"dimmer","value":"dmx:140"}]}""")
+
+        val entries = ok("get_current_state", """{"include":["programmer"]}""")["programmer"]!!.jsonObject["entries"]!!.jsonArray
+            .associate { it.jsonObject["targetKey"]!!.jsonPrimitive.content to it.jsonObject }
+        val covers = entries.getValue("foh-1")["covers"]!!.jsonObject
+        assertEquals("Whole Stage", covers["sourceName"]!!.jsonPrimitive.content)
+        assertEquals("191", covers["value"]!!.jsonPrimitive.content)
+        assertTrue("covers" !in entries.getValue("foh-2"), "a Look's own value covers nothing: $entries")
+
+        val up = ProgrammerWriter.AttributeWrite(
+            state.show.fixtures.untypedGroupableFixture("foh-2"), "dimmer", CueAssignmentResolver.AttributeValue.Slider(255u),
+        )
+        state.show.fxEngine.programmer.assertOwner(ProgrammerOwner.CHECK, listOf(up), touched = false)
+        val checked = ok("get_current_state", """{"include":["programmer"]}""")["programmer"]!!.jsonObject["entries"]!!.jsonArray
+            .map { it.jsonObject }.single { it["targetKey"]!!.jsonPrimitive.content == "foh-2" }
+        assertEquals("check", checked["owner"]!!.jsonPrimitive.content)
+        assertTrue("covers" !in checked, "a check's value is not the operator's: $checked")
     }
 
     @Test

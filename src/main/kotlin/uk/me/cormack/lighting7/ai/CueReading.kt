@@ -22,9 +22,12 @@ import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueLayerDto
 import uk.me.cormack.lighting7.models.CueMoveInDarkMode
 import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.FxTargetsRef
+import uk.me.cormack.lighting7.models.LayerSourceDto
 import uk.me.cormack.lighting7.models.speedMasterRefsOf
 import uk.me.cormack.lighting7.routes.CueDetails
+import uk.me.cormack.lighting7.routes.cookedCue
 import uk.me.cormack.lighting7.routes.toCueDetails
 import uk.me.cormack.lighting7.state.State
 
@@ -67,6 +70,7 @@ internal class CueReading(private val state: State) {
                     }
                 }
             }
+            putCovered(project, cueId)
             if (notCarried.isNotEmpty()) putJsonArray("notCarried") { notCarried.forEach { add(it) } }
         }
         val places = details.entries.joinToString { e -> e.stackName + (e.cueNumber?.let { " Q$it" } ?: "") }
@@ -77,6 +81,33 @@ internal class CueReading(private val state: State) {
                 (if (places.isEmpty()) ", loose" else " at $places"),
             result = answer.toString(),
         )
+    }
+
+    /** `covered`: each head's own value that sits over another, and what the head goes back to without it. */
+    private fun JsonObjectBuilder.putCovered(project: DaoProject, cueId: Int) {
+        val covered = cookedCue(state, project, cueId)?.rows.orEmpty().filter { it.covers != null || it.coversRow != null }
+        if (covered.isEmpty()) return
+        putJsonArray("covered") {
+            for (row in covered) {
+                addJsonObject {
+                    put("targetKey", row.targetKey)
+                    put("attribute", row.attribute)
+                    put("value", toolValueOf(row.attribute, row.value))
+                    val ownRow = row.coversRow
+                    if (ownRow != null) {
+                        putJsonObject("covers") {
+                            putJsonObject("target") {
+                                put("type", ownRow.targetType)
+                                put("key", ownRow.targetKey)
+                            }
+                            put("value", toolValueOf(row.attribute, ownRow.value))
+                        }
+                    } else {
+                        row.covers?.let { put("covers", coveredLayerJson(it.layerId, it.layerSource, toolValueOf(row.attribute, it.value))) }
+                    }
+                }
+            }
+        }
     }
 
     private fun cueArguments(
@@ -236,6 +267,15 @@ internal class CueReading(private val state: State) {
     )
 }
 
+/** The layer an own value covers and the value under it, as the reading tools say it. */
+internal fun coveredLayerJson(layerId: Int, source: LayerSourceDto, value: String): JsonObject = buildJsonObject {
+    put("layerId", layerId)
+    put("sourceKind", source.kind)
+    put("sourceId", source.id)
+    put("sourceName", source.name)
+    put("value", value)
+}
+
 /**
  * A stored cue value ([literal], as [uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue.serialize]
  * writes it) in the tools' value grammar, resolving back to [literal] on the head it is stored for. A
@@ -257,7 +297,8 @@ internal val getCueTool = ToolDef(
         "ad-hoc FX, scenery, events, speed masters, move in dark, notes, fade and transition lanes (get_cue_transition says what they do on a GO). 'cue' is create_cue's arguments for the same " +
         "cue: change what you want and pass it to create_cue under a new name to make a variant. Values come back as the literal each head holds — 'dmx:' for a level or a " +
         "slot, 'pos:' for a position, a hex for a colour, 'pal:{uuid}' for a palette reference. 'entries' lists the stacks it " +
-        "sits in, each with its entryId, number and follow; 'notCarried' names anything stored on it that create_cue cannot set.",
+        "sits in, each with its entryId, number and follow; 'covered' lists, head by head, each own value over another: 'covers' " +
+        "names what is directly underneath, a Look or palette, or as 'target' another of the cue's own values (a group's under a fixture's), and the value the head goes back to if the own value is left out; 'notCarried' names anything stored on it that create_cue cannot set.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
