@@ -30,6 +30,7 @@ import kotlinx.serialization.json.addJsonObject
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.ai.AiTools
+import uk.me.cormack.lighting7.models.CueLayerDto
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.SceneryChangeDto
@@ -333,6 +334,21 @@ class SceneryRoutesTest : RouteIntegrationTest() {
             putJsonArray("scenery") { addJsonObject { put("element", "Moon"); put("open", 0.0) } }
         })
         assertTrue(!refused.success && "open is a drawn drape's" in refused.description, refused.description)
+        val look: LookDetails = client.post("/api/rest/projects/$projectId/looks") {
+            contentType(ContentType.Application.Json)
+            setBody(CreateLookRequest(name = "Night"))
+        }.body()
+        val layering: CueDetails = client.post("/api/rest/projects/$projectId/cues") {
+            contentType(ContentType.Application.Json)
+            setBody(NewCue(name = "Layers it", layers = listOf(CueLayerDto(lookId = look.id))))
+        }.body()
+        val counted = tools.executeTool("set_scenery", buildJsonObject {
+            put("lookId", look.id)
+            putJsonArray("scenery") { addJsonObject { put("element", "house tabs"); put("open", 0.0) } }
+        })
+        assertTrue(counted.success, counted.description)
+        val impact = Json.parseToJsonElement(counted.result).jsonObject.getValue("impact").jsonObject
+        assertEquals(listOf(layering.id), impact.getValue("changed").jsonArray.map { it.jsonObject.getValue("cueId").jsonPrimitive.int })
         // The write's own recompute, still queued, would otherwise read the applied cue and snap it.
         state.sceneryService.awaitIdle()
 

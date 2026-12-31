@@ -18,8 +18,8 @@ import { useEditorForm } from './EditorSurface'
  * `EditorSurface` decides the form from, so the line and the surface cannot disagree; a
  * subscription per *open* editor, since this mounts inside the content and not per cell.
  *
- * Under it, in every form, the layer value the cell's own one covers and *Back to the Look*
- * (`CoveredValueContext`).
+ * Under it, in every form, the layer value the cell's own one covers, *Back to the Look* and *Put into
+ * the Look…* (`CoveredValueContext`).
  */
 export function EditorLabelLine({
   subject,
@@ -69,13 +69,20 @@ export function EditorLabelLine({
     <>
       {line}
       {covered && (
-        <div data-editor-covered className={cn('flex min-w-0 items-center gap-2 text-[11px]', className)}>
-          <span className="min-w-0 flex-1 truncate text-violet-700 dark:text-violet-300" title={covered.sentence}>
-            {covered.sentence}
-          </span>
+        <div data-editor-covered className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px]', className)}>
+          {covered.sentence != null && (
+            <span className="min-w-0 flex-1 truncate text-violet-700 dark:text-violet-300" title={covered.sentence}>
+              {covered.sentence}
+            </span>
+          )}
           {covered.onBack && (
             <Button type="button" variant="outline" size="sm" className="h-6 shrink-0 px-1.5 text-[11px]" onClick={covered.onBack}>
               Back to the Look
+            </Button>
+          )}
+          {covered.onPut && (
+            <Button type="button" variant="outline" size="sm" className="h-6 shrink-0 px-1.5 text-[11px]" onClick={covered.onPut}>
+              Put into the Look…
             </Button>
           )}
         </div>

@@ -31,8 +31,10 @@ internal fun Route.routeApiRestProgrammer(state: State) {
     route("/programmer") {
         post<ProgrammerRecordResource> { handleProgrammerRecord(state) }
         post<ProgrammerRecordLookResource> { handleProgrammerRecordLook(state) }
+        post<ProgrammerRecordLookImpactResource> { handleProgrammerRecordLookImpact(state) }
         post<ProgrammerIncludeResource> { handleProgrammerInclude(state) }
         post<ProgrammerUpdateResource> { handleProgrammerUpdate(state) }
+        post<ProgrammerPutIntoLookResource> { handleProgrammerPutIntoLook(state) }
     }
 }
 

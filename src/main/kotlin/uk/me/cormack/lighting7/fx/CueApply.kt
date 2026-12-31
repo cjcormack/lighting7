@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.show.takesAttribute
 import uk.me.cormack.lighting7.state.State
 import kotlin.reflect.KProperty1
+import java.util.UUID
 
 private val logger = LoggerFactory.getLogger("cueApply")
 
@@ -612,6 +613,8 @@ internal fun buildCombinedCueLayerCook(
     firedTimedLayerIds: Set<Int>? = null,
     priority: Int? = null,
     withFx: Boolean = true,
+    /** The Looks the layers cook from: the registry's, or a caller's working out an edit not yet written. */
+    resolveLook: (UUID) -> LookSnapshot? = state.show.lookRegistry::snapshot,
 ): CueComposer.FullCook {
     // A live cue composes at its holds' priority, whichever entry (or none) [applyData] was built from.
     // A cue whose last hold has gone while its rows still fade out keeps the priority they publish at.
@@ -627,7 +630,7 @@ internal fun buildCombinedCueLayerCook(
         priority = cueDerivedPriority(data, ranks),
         layers = data.layers,
         localRows = cueOwn,
-        resolveLook = state.show.lookRegistry::snapshot,
+        resolveLook = resolveLook,
         resolvePalette = state.show.paletteRegistry::snapshot,
         includeTimed = firedTimedLayerIds ?: state.cueTriggerManager.firedTimedLayerIds(cueId),
         withFx = withFx,

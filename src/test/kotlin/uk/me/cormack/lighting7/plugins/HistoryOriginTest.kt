@@ -35,6 +35,7 @@ class HistoryOriginTest {
     @Test
     fun `a REST step is named by its method and path`() {
         assertEquals("Fan", restHistoryLabel("/api/rest/projects/1/programmer/fan"))
+        assertEquals("Put into the Look", restHistoryLabel("/api/rest/programmer/put-into-look"))
         assertEquals("Press Look", restHistoryLabel("/api/rest/projects/1/looks/5/toggle"))
         assertEquals("Stop FX", restHistoryLabel("/api/rest/fx/12", HttpMethod.Delete))
         assertEquals("Delete look", restHistoryLabel("/api/rest/projects/1/looks/5", HttpMethod.Delete))

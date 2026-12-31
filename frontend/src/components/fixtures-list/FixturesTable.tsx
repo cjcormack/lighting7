@@ -100,6 +100,8 @@ export interface FixturesTableProps {
    * selection where the cell is in it. Absent on a list whose cells never say what they cover.
    */
   onBackToLook?: (row: Row, col: ColumnKey) => void
+  /** *Put into the Look…* in a cell's editor, over what an edit from it reaches. Absent where no Look can take one. */
+  onPutIntoLook?: (row: Row, col: ColumnKey) => void
   /**
    * What a commit from this row's cell in this column lands on (multi-head fixtures expand per
    * element) — the count, the skipped heads and their resolutions — for the editor's label line
@@ -243,6 +245,7 @@ export function FixturesTable({
   onBeginCellEdit,
   onCellCommit,
   onBackToLook,
+  onPutIntoLook,
   batchFor,
   scopeLabel,
   projectId,
@@ -371,6 +374,7 @@ export function FixturesTable({
   const onCellPress = useStableCallback(onBeginCellEdit)
   const onCommit = useStableCallback(onCellCommit)
   const onBack = useStableCallback(onBackToLook)
+  const onPut = useStableCallback(onPutIntoLook)
   const batchOf = useStableCallback(batchFor) as typeof batchFor
   const selection = useMemo<TableSelectionView>(
     () => ({ isCellSelected: cellSelection.isSelected, cells: cellSelection.cells, batchFor }),
@@ -544,6 +548,7 @@ export function FixturesTable({
                     onBeginCellEdit={onCellPress}
                     onCellCommit={onCommit}
                     onBackToLook={onBackToLook ? onBack : undefined}
+                    onPutIntoLook={onPutIntoLook ? onPut : undefined}
                     batchFor={batchOf}
                     scopeLabel={scopeLabel}
                     projectId={projectId}
@@ -649,6 +654,7 @@ interface RowViewProps {
   onBeginCellEdit: (row: Row, col: ColumnKey, event?: CellClickEvent) => void
   onCellCommit: (row: Row, col: ColumnKey, commit: CellCommit) => void
   onBackToLook?: (row: Row, col: ColumnKey) => void
+  onPutIntoLook?: (row: Row, col: ColumnKey) => void
   batchFor: (row: Row, col: ColumnKey) => CellBatch
   /**
    * Where an edit lands, for the editors' label line: *Yours*, or the focused Look's name in layer
@@ -758,6 +764,7 @@ const RowView = React.memo(function RowView({
   onBeginCellEdit,
   onCellCommit,
   onBackToLook,
+  onPutIntoLook,
   batchFor,
   scopeLabel,
   projectId,
@@ -1051,6 +1058,11 @@ const RowView = React.memo(function RowView({
         const ownsHere =
           !inCue ||
           (row.kind === 'group' ? covers?.heads == null : source?.kind === 'mixed' || (source?.kind !== 'layer' && source?.group == null))
+        // A row holding any own value; a head drawing its group's row has none of its own to give.
+        const holdsOwn =
+          source != null &&
+          source.kind !== 'layer' &&
+          (source.kind === 'mixed' ? !source.layersOnly : !inCue || row.kind === 'group' || source.group == null)
         const takesEdit = !cellsInert && state?.editable !== false
         return (
           <div
@@ -1152,8 +1164,12 @@ const RowView = React.memo(function RowView({
               <div className="h-full min-w-0 flex-1">
                 <CoveredValueContext.Provider
                   value={
-                    covered
-                      ? { sentence: covered, onBack: takesEdit && onBackToLook && ownsHere ? () => onBackToLook(row, col) : null }
+                    covered || (takesEdit && onPutIntoLook && holdsOwn)
+                      ? {
+                          sentence: covered ?? null,
+                          onBack: covered && takesEdit && onBackToLook && ownsHere ? () => onBackToLook(row, col) : null,
+                          onPut: takesEdit && onPutIntoLook && holdsOwn ? () => onPutIntoLook(row, col) : null,
+                        }
                       : null
                   }
                 >

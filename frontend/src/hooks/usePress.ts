@@ -12,7 +12,7 @@ import type { AttributeFamily } from '@/lib/attributeFamily'
 import type { PaletteFit } from '@/lib/paletteOffer'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { useRemoveFxMutation } from '@/store/fixtureFx'
-import { useAbsorbLookFxMutation, useApplyLookMutation, useToggleLookMutation } from '@/store/looks'
+import { useApplyLookMutation, useToggleLookMutation } from '@/store/looks'
 import { usePressFamilies, useSelectionPair } from '@/store/selection'
 import { useApplyPaletteMutation, useTogglePaletteMutation } from '@/store/palettes'
 
@@ -158,7 +158,6 @@ export function usePress(projectId: number, pair: PressPair, options: PressOptio
   const [togglePalette] = useTogglePaletteMutation()
   const [applyLook] = useApplyLookMutation()
   const [toggleLook] = useToggleLookMutation()
-  const [absorb] = useAbsorbLookFxMutation()
   const [removeFx] = useRemoveFxMutation()
 
   const into = useMemo<PressInto>(
@@ -228,42 +227,43 @@ export function usePress(projectId: number, pair: PressPair, options: PressOptio
               toast.warning('Nothing started — no selected head could take this FX')
               return null
             }
-            try {
-              await absorb({ projectId: look.projectId, lookId: look.lookId, fxIds }).unwrap()
-            } catch (refused) {
-              // The absorb keeps its effects on a refusal; a press into a Look must leave the stage
-              // as it was, so the copies started for it come off again.
-              for (const id of fxIds) void removeFx({ id, fixtureKey: targets[0]?.key ?? '' })
-              throw refused
-            }
-            return 'into'
+            const absorbed = await look.absorbFx(fxIds)
+            if (absorbed === 'absorbed') return 'into'
+            if (absorbed === 'keep') return 'on'
+            // The absorb keeps its effects on a refusal; a press into a Look must leave the stage
+            // as it was, so the copies started for it come off again.
+            for (const id of fxIds) void removeFx({ id, fixtureKey: targets[0]?.key ?? '' })
+            return null
           }
-          if (gesture !== 'asValues') {
-            const pressed = await look.pressPalette({
+          if (gesture === 'asValues') {
+            const answer = await applyPalette({
+              projectId,
               paletteId: template.id,
-              targets: targets.map((t) => ({ type: t.type, key: t.key })),
-              ...(families != null ? { families } : {}),
-            })
-            if (pressed == null) return null
+              targets,
+              families,
+              write: false,
+            }).unwrap()
+            const values = answer.values ?? []
+            const landed = landValuesInLook(look, values)
+            const missed = values.length - landed + answer.skipped.length
+            if (missed > 0) {
+              toast.warning(
+                `${landed} value${landed === 1 ? '' : 's'} into ${lookName} · ${missed} could not take it`,
+              )
+            }
+            return landed > 0 ? 'into' : null
+          }
+          const pressed = await look.pressPalette({
+            paletteId: template.id,
+            targets: targets.map((t) => ({ type: t.type, key: t.key })),
+            ...(families != null ? { families } : {}),
+          })
+          if (pressed == null) return null
+          if (pressed !== 'keep') {
             if (pressed.action === 'applied') reportLeftOut(template.name, pressed)
             return pressed.action === 'removed' ? 'off' : 'into'
           }
-          const answer = await applyPalette({
-            projectId,
-            paletteId: template.id,
-            targets,
-            families,
-            write: false,
-          }).unwrap()
-          const values = answer.values ?? []
-          const landed = landValuesInLook(look, values)
-          const missed = values.length - landed + answer.skipped.length
-          if (missed > 0) {
-            toast.warning(
-              `${landed} value${landed === 1 ? '' : 's'} into ${lookName} · ${missed} could not take it`,
-            )
-          }
-          return landed > 0 ? 'into' : null
+          // Kept out of the Look: pressed on the programmer, below.
         }
 
         if (source.kind === 'palette') {
@@ -300,7 +300,7 @@ export function usePress(projectId: number, pair: PressPair, options: PressOptio
         return null
       }
     },
-    [pair, cue, look, projectId, applyPalette, togglePalette, applyLook, toggleLook, absorb, removeFx],
+    [pair, cue, look, projectId, applyPalette, togglePalette, applyLook, toggleLook, removeFx],
   )
 
   return useMemo(() => ({ press, into }), [press, into])

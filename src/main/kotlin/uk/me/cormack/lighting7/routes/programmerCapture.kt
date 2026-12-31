@@ -198,6 +198,9 @@ internal class ProgrammerSnapshot private constructor(
         val outputValue: CueAssignmentResolver.AttributeValue?,
     )
 
+    /** This read with [entries] and [channels] in its place: the programmer as a change would leave it. */
+    fun replacedBy(entries: List<ProgrammerStore.EntryView>, channels: List<Channel>) = ProgrammerSnapshot(entries, channels)
+
     companion object {
         /**
          * [entry] without a check's slots, or null when it holds nothing else: what Check holds up is

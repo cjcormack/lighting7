@@ -364,7 +364,7 @@ internal val updateLookTool = ToolDef(
     name = "update_look",
     description = "Change an existing look: rename it, rewrite its notes, or replace its values, FX or scenery. " +
             "Each list given replaces that whole part of the look, in create_look's shape ([] empties it); a part left out is kept as it is. " +
-            "Every cue layering the look moves with it, live ones included, without being re-fired. Everything is checked before anything is written.",
+            "Every cue layering the look moves with it, live ones included, without being re-fired; the answer's `impact` names the cues that changed and those that keep what they had. Everything is checked before anything is written.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1309,7 +1309,7 @@ internal val updateFromProgrammerTool = ToolDef(
             "deletes the rows of any value an include staged and the programmer has since cleared. " +
             "With targets it writes each named cue exactly the keys the programmer is currently overriding it " +
             "on. With preview=true it writes nothing and returns the checklist of which cues the programmer is " +
-            "sitting on top of, which is the safe thing to call first. With no targets, the scenery the programmer " +
+            "sitting on top of, which is the safe thing to call first; with a look loaded, `impact` then names the cues writing it would change. With no targets, the scenery the programmer " +
             "holds is written back too — into the cue as change rows (an included row with its own transition time, " +
             "a held piece the cue already shows skipped), into a look as its scenery; with targets it is not. " +
             "With paletteId it writes into that value palette instead — how a palette is fixed: aim or nudge the heads, " +
@@ -1494,7 +1494,7 @@ internal val setSceneryTool = ToolDef(
     name = "set_scenery",
     description = "Set the scenery of one cue, cue stack or Look — the scene elements it moves (tabs open or close, a flown piece flies, a piece appears). " +
         "A cue's changes move on GO into it, each on its own clock; a stack's are its set, held while the stack is live, under its cues; a Look's show while it is live (layered in a live cue, or pressed), above every cue but the one layering it, whose own changes win. " +
-        SCENERY_TRACKS_NOTE + " Replaces the whole list: send [] to clear it. Everything is checked against each element's kind before anything is written. Palettes carry no scenery.",
+        SCENERY_TRACKS_NOTE + " Replaces the whole list: send [] to clear it. Everything is checked against each element's kind before anything is written. For a Look the answer's `impact` names the cues that change and those that keep what they have. Palettes carry no scenery.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1779,6 +1779,35 @@ internal val applyPaletteTool = ToolDef(
     }
 )
 
+internal val putIntoLookTool = ToolDef(
+    name = "put_into_look",
+    description = "Move own values into the Look they sit on, so every cue using that Look gets them, and take them off as own values. " +
+            "Two calls. The first writes nothing: it answers which Look takes which values, which other cues change (and which are " +
+            "running, so change on stage at once), which keep their own, and a token. Say that to the user, and call again with the " +
+            "token only when they agree. Nothing moves in the cue itself, or the answer says why it is refused. " +
+            "With cueId it works on a stored cue; without, on the programmer. When several Looks set a value the top one takes it; " +
+            "a value no Look there sets needs lookId, one of the answer's candidates.",
+    inputSchema = buildJsonObject {
+        put("type", "object")
+        put("properties", buildJsonObject {
+            put("cueId", buildJsonObject { put("type", "integer"); put("description", "A stored cue whose own values to move. Omit for the programmer's.") })
+            put("targets", buildJsonObject {
+                put("type", "array")
+                put("items", targetSchema)
+                put("description", "The fixtures or groups holding the own values.")
+            })
+            put("attributes", buildJsonObject {
+                put("type", "array")
+                put("items", buildJsonObject { put("type", "string") })
+                put("description", "Which attributes of them: dimmer, rgbColour, position and so on.")
+            })
+            put("lookId", buildJsonObject { put("type", "integer"); put("description", "The Look to add values to that no Look in the cue sets.") })
+            put("token", buildJsonObject { put("type", "string"); put("description", "The first call's token, with the same arguments, to do it.") })
+        })
+        put("required", buildJsonArray { add("targets"); add("attributes") })
+    }
+)
+
 internal val recordLookTool = ToolDef(
     name = "record_look",
     description = "Record the programmer into a Look, as the desk's Record to Look does. CREATE makes a new Look " +
@@ -1787,7 +1816,7 @@ internal val recordLookTool = ToolDef(
             "that agree are recorded as one group row. Name targets — a Look recorded from the whole programmer " +
             "takes every head it holds. Scenery the programmer holds is recorded too unless scenery is false. " +
             "FX are moved into the Look only by fxIds (get_current_state's `activeFx`). The Look then " +
-            "becomes what a bare update_from_programmer writes back to, as after record_cue. Returns the Look's rows.",
+            "becomes what a bare update_from_programmer writes back to, as after record_cue. Returns the Look's rows, and for an existing Look `impact`: the cues that changed and those that keep what they had.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {

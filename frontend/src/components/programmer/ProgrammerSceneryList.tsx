@@ -13,6 +13,7 @@ import { createSyncStore, sessionStorageArea } from '@/lib/syncStore'
 import { describeScenerySource, heldSceneryIn, sceneryKindLabel, sceneryMoves, shownSceneryState } from '@/lib/scenery'
 import { cn } from '@/lib/utils'
 import { useLookQuery } from '@/store/looks'
+import { useLookRowStore } from './LookRowStore'
 import {
   programmerClearScenery,
   programmerSetScenery,
@@ -147,8 +148,15 @@ function itemsOf(stored: readonly SceneryChange[]): SceneryWriteItem[] {
  * that — never to the list as it stood when the refused gesture began, which would drop a save that
  * landed in between. A refetch skipped while a save was in flight needs no replay: the save
  * invalidates the Look, and that refetch lands with nothing in flight.
+ *
+ * **The first edit that reaches another cue is held**, by the grid's rule and its one agreement
+ * (`LookRowStore`): the list is drawn and nothing is sent until it is answered, gestures made
+ * meanwhile joining it. *Keep it in this cue* is [landOwn]'s; a release has no own value to be.
  */
-function useLookScenery(projectId: number, lookId: number | null) {
+function useLookScenery(projectId: number, lookId: number | null, landOwn: (patch: SceneryWriteItem) => void) {
+  const lookStore = useLookRowStore()
+  const holdScenery = lookStore?.lookId === lookId ? lookStore?.holdScenery : undefined
+  const holding = useRef<{ lookId: number; next: SceneryWriteItem[]; gestures: (SceneryWriteItem | null)[] } | null>(null)
   const { currentData: detail } = useLookQuery({ projectId, lookId: lookId ?? 0 }, { skip: lookId == null })
   const [setLookScenery] = useSetLookSceneryMutation()
   const stored = useMemo<readonly SceneryChange[]>(() => (lookId == null ? [] : (detail?.scenery ?? [])), [detail, lookId])
@@ -166,33 +174,89 @@ function useLookScenery(projectId: number, lookId: number | null) {
   // The draft as this render may build on: never another Look's.
   const items = draft.lookId === lookId ? draft.items : itemsOf(stored)
 
-  const save = useCallback(
-    (next: SceneryWriteItem[]) => {
-      if (lookId == null) return
-      setDraft({ lookId, items: next })
-      pending.current.set(lookId, (pending.current.get(lookId) ?? 0) + 1)
-      const settle = () => {
-        const left = (pending.current.get(lookId) ?? 1) - 1
-        if (left > 0) pending.current.set(lookId, left)
-        else pending.current.delete(lookId)
-        return left
-      }
-      setLookScenery({ projectId, lookId, scenery: next })
+  /** Keeps [lookId]'s draft from an older list while something of it is on its way; answers the end of that. */
+  const begin = useCallback((lookId: number) => {
+    pending.current.set(lookId, (pending.current.get(lookId) ?? 0) + 1)
+    return () => {
+      const left = (pending.current.get(lookId) ?? 1) - 1
+      if (left > 0) pending.current.set(lookId, left)
+      else pending.current.delete(lookId)
+    }
+  }, [])
+
+  /** Show what the desk holds, if the focus is still on [lookId]. */
+  const putBack = useCallback((lookId: number) => {
+    setDraft((d) => (d.lookId === lookId && confirmed.current.lookId === lookId ? { lookId, items: confirmed.current.items } : d))
+  }, [])
+
+  const refused = useCallback(
+    (lookId: number, e: unknown) => {
+      toast.error(`Scenery refused: ${formatError(e)}`)
+      putBack(lookId)
+    },
+    [putBack],
+  )
+
+  const send = useCallback(
+    (lookId: number, next: SceneryWriteItem[]): Promise<boolean> => {
+      const settle = begin(lookId)
+      return setLookScenery({ projectId, lookId, scenery: next })
         .unwrap()
         .then(() => {
           if (confirmed.current.lookId === lookId) confirmed.current = { lookId, items: next }
           // The save invalidates the Look, so the refetch that follows lands with nothing in
           // flight and is adopted — a foreign edit skipped meanwhile included.
           settle()
+          return true
         })
         .catch((e: unknown) => {
-          toast.error(`Scenery refused: ${formatError(e)}`)
           settle()
-          // The desk refused the whole list: show what it holds — if the focus is still here.
-          setDraft((d) => (d.lookId === lookId && confirmed.current.lookId === lookId ? { lookId, items: confirmed.current.items } : d))
+          refused(lookId, e)
+          return false
         })
     },
-    [lookId, projectId, setLookScenery],
+    [begin, projectId, refused, setLookScenery],
+  )
+
+  /** Write [next], the list as [gestures] leave it: a patch each, or null for a release. */
+  const save = useCallback(
+    async (next: SceneryWriteItem[], gestures: readonly (SceneryWriteItem | null)[]) => {
+      if (lookId == null) return
+      setDraft({ lookId, items: next })
+      const waiting = holding.current
+      if (waiting?.lookId === lookId) {
+        waiting.next = next
+        waiting.gestures.push(...gestures)
+        return
+      }
+      const keepable = () => hold.gestures.every((g) => g != null)
+      const hold = { lookId, next, gestures: [...gestures] }
+      let asked = holdScenery?.(next, keepable()) ?? null
+      if (asked == null) {
+        void send(lookId, next)
+        return
+      }
+      holding.current = hold
+      const settle = begin(lookId)
+      try {
+        for (let counted = next; ; counted = hold.next) {
+          const answer = asked == null ? 'change' : await asked
+          if (answer !== 'change') {
+            putBack(lookId)
+            if (answer === 'keep') for (const gesture of hold.gestures) if (gesture != null) landOwn(gesture)
+            return
+          }
+          if (!(await send(lookId, counted)) || hold.next === counted) return
+          asked = holdScenery?.(hold.next, keepable()) ?? null
+        }
+      } catch (e) {
+        refused(lookId, e)
+      } finally {
+        if (holding.current === hold) holding.current = null
+        settle()
+      }
+    },
+    [begin, holdScenery, landOwn, lookId, putBack, refused, send],
   )
 
   // Until the Look's own list has arrived there is nothing to build a whole-list `PUT` on: a write
@@ -210,7 +274,7 @@ function useLookScenery(projectId: number, lookId: number | null) {
             ? [...next, { elementUuid, state: patch }]
             : next.map((d, i) => (i === at ? { ...d, state: { ...d.state, ...patch } } : d))
       }
-      save(next)
+      void save(next, patches)
     },
     [items, ready, save],
   )
@@ -220,7 +284,7 @@ function useLookScenery(projectId: number, lookId: number | null) {
   )
   const release = useCallback(
     (elementUuid: string) => {
-      if (ready) save(items.filter((d) => d.elementUuid !== elementUuid))
+      if (ready) void save(items.filter((d) => d.elementUuid !== elementUuid), [null])
     },
     [items, ready, save],
   )
@@ -267,7 +331,8 @@ export function useSceneryScope(projectId: number): SceneryScope {
   const scope = useProgrammerScope()
   const { data: layers } = useProgrammerLayersQuery()
   const arm = armOf(scope, layers)
-  const look = useLookScenery(projectId, arm.kind === 'look' ? arm.lookId : null)
+  const landOwn = useCallback((patch: SceneryWriteItem) => programmerSetScenery(patch.elementUuid, patch.state, fade), [fade])
+  const look = useLookScenery(projectId, arm.kind === 'look' ? arm.lookId : null, landOwn)
 
   // The programmer's overlay in Local (and, read-only, in Output and over a template — it is still
   // what Clear will drop); the Look's own list with a Look focused.

@@ -84,6 +84,12 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   'deleteLook', // src/components/looks/useLookDelete.tsx — LookSheet and LookDetailSheet
   // LookRowStore's layer-scope write reports its own.
   'saveLook', // programmer/LookRowStore.tsx
+  // Each asks before a write, and its asker says a refusal: the scope band's save state, a sheet's own line.
+  'lookImpact', // programmer/LookRowStore.tsx
+  'lookSceneryImpact', // programmer/ProgrammerSceneryList.tsx, looks/LookDetailSheet.tsx
+  'recordLookImpact', // programmer/RecordLookSheet.tsx
+  'putProgrammerIntoLook', // looks/PutIntoLookDialog.tsx
+  'putCueIntoLook', // looks/PutIntoLookDialog.tsx, through cues/editor/CueRowStore.tsx
   // `createLook` stood here. It went with the endpoint in session 3: a Look is recorded now, never
   // hand-authored, so no client sends `POST /looks`. `errorToastMiddleware.test.ts` is what caught
   // the stale name — it asserts every entry names an endpoint that exists.

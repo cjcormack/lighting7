@@ -365,6 +365,15 @@ the code the desk's own gesture goes through, on the current project:
   (extracted from the route as Record into a cue's `performProgrammerRecord` was), with record_cue's
   modes, source and mask, `fxIds` to move programmer FX into the Look, and the Look's rows in
   the answer.
+- `put_into_look` `{targets, attributes, cueId?, lookId?, token?}` — *Put into the Look*, the
+  `put-into-look` routes as a tool: a stored cue's own values with `cueId`, else the programmer's. The
+  first call writes nothing and answers the Looks, the cues that change and keep theirs, and a token; the
+  tool's description has Claude say so to the user and call again with the token only when they agree.
+
+**A tool that writes a Look says which cues it reached** (`ai/LookImpactAnswer.kt`): `update_look`,
+`record_look` into an existing Look, `set_scenery` on a Look and `update_from_programmer` with a Look
+included answer `impact`,
+`{changed, kept}` as the REST `…/impact` routes do (`docs/lighting-composition-model.md` §"Editing a Look").
 
 Every fade on these is `fadeSeconds`, 0–600.
 
@@ -873,8 +882,8 @@ project-scoped tool names (`McpProtocol.PROJECT_SCOPED_TOOLS`: its `projectId`, 
 `toProjectId`; any other tool's stray `projectId` is not read, so it cannot steer the guard) —
 `McpProtocol.venueToolRefusal` holds the tools to the REST routes' rules, since a tool writes with
 no route in between. `extract_venue` and `publish_venue` are an admin's wherever they point. On a
-venue, `record_cue`, `record_look` and `update_from_programmer` are refused for everyone — Record and Update are off in a
-venue (D11) — and an **operator's** stored write is refused, as `VENUE_ADMIN_ONLY` refuses it over
+venue, `record_cue`, `record_look`, `put_into_look` and `update_from_programmer` are refused for everyone — Record and
+Update are off in a venue (D11) — and an **operator's** stored write is refused, as `VENUE_ADMIN_ONLY` refuses it over
 REST (D3): the tools in `VENUE_STORED_WRITE_TOOLS` (patching, the scene, the stage, Looks, cues, busk pads and layout,
 surface mappings, palettes, park) and `aim_fixtures` when it is told to `saveAsPalette`. Tools that act on the rig as
 it stands — apply, GO, aim, tempo, and the programmer's set, clear, Blind and palette apply — and the

@@ -12,6 +12,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fx.FxEngine
 import uk.me.cormack.lighting7.fx.FxInstance
@@ -39,6 +40,7 @@ import uk.me.cormack.lighting7.plugins.ProgrammerHandler
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.show.membersTaking
 import uk.me.cormack.lighting7.show.referenceFixtureFor
+import uk.me.cormack.lighting7.state.ProgrammerScenery
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.state.lookSceneryOf
 import java.util.UUID
@@ -401,6 +403,8 @@ internal data class ProgrammerRecordLookResponse(
     val keysReleased: Int = 0,
     /** Taken-over effects that now apply under a Local FX they were over. */
     val warnings: List<String> = emptyList(),
+    /** Which cues the write changed and which kept their own; null for a new Look. */
+    val impact: LookImpactDto? = null,
 )
 
 /**
@@ -492,24 +496,12 @@ internal fun performProgrammerRecordLook(
     resolved.second?.let { return RecordLookCoreResult.Failure(it) }
     val existing = resolved.first
 
-    // Expand the selection outside the transaction — it reads the patch, not the DB.
-    val scope = targets?.let { expandTargetsToFixtureKeys(state, it) }
-    if (targets != null && scope!!.isEmpty()) {
-        return RecordLookCoreResult.Failure("None of the requested targets resolve to a fixture")
-    }
-
-    val snapshot = ProgrammerSnapshot.of(state)
-    val baseline = if (retarget && !asLayer) recordedBaseline(state, snapshot) else null
-    val (entries, skips) = collectProgrammerEntries(state, source, mask, targets = scope, snapshot = snapshot)
-    val collapsed = collapseRecordingToAssignments(entries, state.show.fixtures)
-    val inRemit = lookRowInRemit(state.show.fixtures, mask, scope)
-    val elementParents = elementParentsOf(state.show.fixtures, collapsed)
-
-    // Resolved before the transaction, because it reads the engine rather than the DB — and
-    // resolved by id rather than re-derived, so a chase that started between the operator
-    // ticking it and pressing Record cannot be swept in.
-    val bandFx = programmerBandFxById(state, fxIds)
-    val held = if (scenery) heldSceneryOf(state, project.id.value) else emptyMap()
+    val recording = lookRecording(state, project, mode, source, mask, targets, fxIds, scenery)
+        ?: return RecordLookCoreResult.Failure(NO_RECORD_TARGETS)
+    val baseline = if (retarget && !asLayer) recordedBaseline(state, recording.snapshot) else null
+    val collapsed = recording.collapsed
+    val bandFx = recording.bandFx
+    val probe = existing?.let { LookImpactProbe(state, it.uuid) }
 
     val (outcome, sceneryOutcome, fxRows) = transaction(state.database) {
         val look = existing ?: DaoLook.new {
@@ -517,9 +509,7 @@ internal fun performProgrammerRecordLook(
             this.name = name!!.trim()
             this.notes = notes?.trim()?.takeIf { it.isNotEmpty() }
         }
-        val written = writeRecordingIntoLook(look, collapsed, mode, state.show.fixtures, inRemit, elementParents)
-        val fxRows = writeLookFx(look, bandFx, mode)
-        Triple(written, writeHeldSceneryIntoLook(look, held, mode), fxRows)
+        recording.writeTo(look)
     }
 
     val bypassWarnings = if (mode == RecordMode.REMOVE) emptyList() else bypassedFxWarnings(bandFx)
@@ -538,6 +528,7 @@ internal fun performProgrammerRecordLook(
     // as an edit does. A new Look has none but the layer `asLayer` just cooked.
     val republish = if (existing == null) LookRepublishOutcome(0, emptyList()) else republishForLookEdit(state, outcome.lookUuid)
     state.show.fixtures.lookListChanged()
+    val impact = probe?.let { p -> currentContents(state, outcome.lookUuid)?.let(p::against) }
 
     // As a Record into a cue does: what was just written is what Update writes back to.
     if (baseline != null) {
@@ -567,7 +558,7 @@ internal fun performProgrammerRecordLook(
             rowsWritten = outcome.written,
             rowsRemoved = outcome.removed,
             groupRowsEmitted = outcome.groupRows,
-            skipped = skips.map { it.toDto() },
+            skipped = recording.skips.map { it.toDto() },
             fxWritten = bandFx.size,
             programmerKeysRefreshed = republish.programmerKeysRefreshed,
             cuesRepublished = republish.cuesRepublished,
@@ -576,8 +567,88 @@ internal fun performProgrammerRecordLook(
             layerId = layered?.layerId,
             keysReleased = layered?.keysReleased ?: 0,
             warnings = bypassWarnings + layered?.warnings.orEmpty(),
+            impact = impact,
         )
     )
+}
+
+private const val NO_RECORD_TARGETS = "None of the requested targets resolve to a fixture"
+
+/** One Record's reading of the programmer, ready to write into a Look. */
+private class LookRecording(
+    private val state: State,
+    private val mode: RecordMode,
+    val snapshot: ProgrammerSnapshot,
+    val collapsed: CollapsedAssignments,
+    val skips: List<RecordSkip>,
+    val bandFx: List<FxInstance>,
+    private val held: Map<UUID, ProgrammerScenery.Held>,
+    private val inRemit: (DaoLookRow) -> Boolean,
+) {
+    private val elementParents = elementParentsOf(state.show.fixtures, collapsed)
+
+    /** Must be called inside a transaction. */
+    fun writeTo(look: DaoLook): Triple<LookRecordOutcome, SceneryRecordOutcome, Map<Long, UUID>> {
+        val written = writeRecordingIntoLook(look, collapsed, mode, state.show.fixtures, inRemit, elementParents)
+        val fxRows = writeLookFx(look, bandFx, mode)
+        return Triple(written, writeHeldSceneryIntoLook(look, held, mode), fxRows)
+    }
+}
+
+/** Read the programmer for a Record into a Look, or null when none of [targets] is a fixture. */
+private fun lookRecording(
+    state: State,
+    project: DaoProject,
+    mode: RecordMode,
+    source: RecordSource,
+    mask: Set<AttributeFamily>?,
+    targets: List<CueTargetDto>?,
+    fxIds: List<Long>,
+    scenery: Boolean,
+): LookRecording? {
+    val scope = targets?.let { expandTargetsToFixtureKeys(state, it) }
+    if (scope != null && scope.isEmpty()) return null
+    val snapshot = ProgrammerSnapshot.of(state)
+    val (entries, skips) = collectProgrammerEntries(state, source, mask, targets = scope, snapshot = snapshot)
+    return LookRecording(
+        state, mode, snapshot,
+        collapsed = collapseRecordingToAssignments(entries, state.show.fixtures),
+        skips = skips,
+        // By id rather than re-derived, so a chase that started between the operator ticking the
+        // others and pressing Record cannot be swept in.
+        bandFx = programmerBandFxById(state, fxIds),
+        held = if (scenery) heldSceneryOf(state, project.id.value) else emptyMap(),
+        inRemit = lookRowInRemit(state.show.fixtures, mask, scope),
+    )
+}
+
+// ─── POST /programmer/record-look/impact ────────────────────────────────
+
+@Resource("/record-look/impact")
+internal class ProgrammerRecordLookImpactResource
+
+/** The `record-look` body for a stored Look, answered with what recording it would do to its cues. */
+internal suspend fun RoutingContext.handleProgrammerRecordLookImpact(state: State) {
+    val request = call.receive<ProgrammerRecordLookRequest>()
+    val mode = parseEnumOrNull<RecordMode>(request.mode)
+        ?: return call.respond(HttpStatusCode.BadRequest, ErrorResponse("Unknown record mode '${request.mode}'"))
+    val source = parseEnumOrNull<RecordSource>(request.source)
+        ?: return call.respond(HttpStatusCode.BadRequest, ErrorResponse("Unknown record source '${request.source}'"))
+    val lookId = request.lookId
+    if (mode == RecordMode.CREATE || lookId == null) {
+        return call.respond(HttpStatusCode.BadRequest, ErrorResponse("Only a Record into a stored look has cues to count"))
+    }
+    val mask = try {
+        parseFamilies(request.mask)
+    } catch (e: IllegalArgumentException) {
+        return call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad mask"))
+    }
+    withCurrentProject(state, request.projectId) { project ->
+        val recording = lookRecording(state, project, mode, source, mask, request.targets, request.fxIds, request.scenery)
+            ?: return@withCurrentProject call.respond(HttpStatusCode.BadRequest, ErrorResponse(NO_RECORD_TARGETS))
+        val impact = previewLookImpact(state, project, lookId) { recording.writeTo(it) }
+        if (impact == null) call.respond(HttpStatusCode.NotFound, ErrorResponse(LOOK_NOT_FOUND)) else call.respond(impact)
+    }
 }
 
 /** What [takeAsLayer] did. */
@@ -588,11 +659,6 @@ private data class TakenAsLayer(val layerId: Int, val keysReleased: Int, val war
  * [adopt]'s running effects, then every key its rows name released from Local and the held scenery
  * it took handed over — in that order, so each key shows the layer's value, which is the one it was
  * showing, the moment Local lets it go. A group row names the members it lands on, as the cook expands it.
- *
- * The released keys then leave Include's baseline as the include target needs: an included Look
- * keeps its rows for them (Update would otherwise read them as cleared and delete rows a Look cannot
- * get back as a layer), and an included cue's rows for them — staged or, under a masked Include,
- * not — are Update's to delete, as it writes the layer that now holds them.
  */
 private fun takeAsLayer(
     state: State,
@@ -617,24 +683,31 @@ private fun takeAsLayer(
         }
         heads.map { it to canonicalAttributeName(row.attribute) }
     }.distinct()
-    ProgrammerHandler.releaseLocal(state, keys, withSideband = true)
-    val store = state.show.programmerStore
-    val target = store.lastIncludedTarget
-    if (target != null) {
-        val taken = keys.map { (head, attribute) -> ProgrammerStore.IncludedKey(head.targetKey, attribute) }
-        if (target.lookId != null) {
-            store.forgetIncludedKeys(taken)
-        } else {
-            val current = store.includedKeys?.takeIf { it.target.sameSource(target) }
-            store.includedKeys = ProgrammerStore.IncludedKeys(
-                current?.target ?: target,
-                current?.keys.orEmpty() + taken.filter(store::sourceHolds),
-            )
-        }
-    }
+    releaseToLayer(state, keys)
     val scenery = lookSceneryOf(state.database, listOf(outcome.lookId))[outcome.lookId].orEmpty()
     if (scenery.isNotEmpty()) state.programmerScenery.handToLayer(projectId, scenery)
     return TakenAsLayer(layer.layerId, keys.size, warnings)
+}
+
+/**
+ * Release [keys] from Local to the layer now holding the same values, and move Include's baseline as
+ * the include target needs: an included Look keeps its rows for them, since Update would otherwise
+ * read them as cleared, and an included cue's rows for them — staged or not — are Update's to delete.
+ */
+internal fun releaseToLayer(state: State, keys: List<Pair<GroupableFixture, String>>) {
+    ProgrammerHandler.releaseLocal(state, keys, withSideband = true)
+    val store = state.show.programmerStore
+    val target = store.lastIncludedTarget ?: return
+    val taken = keys.map { (head, attribute) -> ProgrammerStore.IncludedKey(head.targetKey, attribute) }
+    if (target.lookId != null) {
+        store.forgetIncludedKeys(taken)
+    } else {
+        val current = store.includedKeys?.takeIf { it.target.sameSource(target) }
+        store.includedKeys = ProgrammerStore.IncludedKeys(
+            current?.target ?: target,
+            current?.keys.orEmpty() + taken.filter(store::sourceHolds),
+        )
+    }
 }
 
 /**
@@ -909,6 +982,55 @@ private data class LookUpdateWrites(
     val fxWritten: Int,
 )
 
+/** What Update would write back into an included Look, read from the programmer once. */
+private class LookUpdatePlan(
+    private val state: State,
+    val changed: List<RecordEntry>,
+    val skips: List<RecordSkip>,
+    val cleared: List<ProgrammerStore.IncludedKey>,
+    private val held: Map<UUID, ProgrammerScenery.Held>,
+    /** The Look's own effects as Include ran them, under the same mask as the values. */
+    val includedFx: List<FxInstance>,
+) {
+    private val collapsed = collapseRecordingToAssignments(changed, state.show.fixtures)
+    private val elementParents = elementParentsOf(state.show.fixtures, collapsed)
+
+    /** Read before the write rebaselines them: the effects it writes back are the ones edited since Include. */
+    val bypassWarnings = bypassedFxWarnings(includedFx.filter { it.lookFxSettings() != it.includedLookFx?.baseline })
+
+    /** Must be called inside a transaction. */
+    fun writeTo(look: DaoLook) = LookUpdateWrites(
+        // MERGE never consults the remit predicate; passing "nothing is in remit" states that
+        // rather than leaving a live predicate a later edit could start reading.
+        writeRecordingIntoLook(look, collapsed, RecordMode.MERGE, state.show.fixtures, { false }, elementParents),
+        removeClearedFromLook(look, cleared, state.show.fixtures, state.show.paletteReferences),
+        writeHeldSceneryIntoLook(look, held, RecordMode.MERGE),
+        writeIncludedFxBack(look, includedFx),
+    )
+}
+
+/**
+ * [LookUpdatePlan] as the programmer stands. Cells are in it: Include stages a Look's element rows, so
+ * a nudged cell comes back as the element row it was. The held scenery goes back too (scenery-programmer
+ * plan D8), merged over the Look's own rows so a piece the operator never held keeps its row.
+ */
+private fun lookUpdatePlan(state: State, project: DaoProject, target: IncludedTarget, mask: Set<AttributeFamily>?, includeFx: Boolean): LookUpdatePlan {
+    val (changed, skips) = changedSinceInclude(state, mask)
+    return LookUpdatePlan(
+        state, changed, skips,
+        cleared = clearedSinceInclude(state, target, mask),
+        held = heldSceneryOf(state, project.id.value),
+        includedFx = if (includeFx) includedLookFxOf(state, target.lookId!!, mask) else emptyList(),
+    )
+}
+
+/** Which cues Update into the included Look would change, or null when no Look is included. */
+internal fun includedLookUpdateImpact(state: State, project: DaoProject, mask: Set<AttributeFamily>?, includeFx: Boolean): LookImpactDto? {
+    val target = state.show.programmerStore.lastIncludedTarget?.takeIf { it.kind == IncludedTarget.Kind.LOOK } ?: return null
+    val plan = lookUpdatePlan(state, project, target, mask, includeFx)
+    return previewLookImpact(state, project, target.lookId!!) { plan.writeTo(it) }
+}
+
 /**
  * Mode A Update where the include target is a Look: write back what changed since Include.
  *
@@ -945,45 +1067,23 @@ internal fun updateIncludedLook(
         )
     }
 
-    // Cells included: Include stages a Look's element rows, so a nudged cell has to be able to
-    // come back through Update as the element row it was — `changedSinceInclude` keeps them.
-    val (changed, skips) = changedSinceInclude(state, mask)
-    val collapsed = collapseRecordingToAssignments(changed, state.show.fixtures)
-    val elementParents = elementParentsOf(state.show.fixtures, collapsed)
-    val cleared = clearedSinceInclude(state, includeTarget, mask)
-    // The held scenery goes back too (scenery-programmer plan D8): every held state, as a Look takes
-    // it, merged over the Look's own rows so a piece the operator never held keeps its row.
-    val held = heldSceneryOf(state, project.id.value)
-    // The Look's own effects as Include ran them, under the same mask as the values.
-    val includedFx = if (includeFx) includedLookFxOf(state, lookId, mask) else emptyList()
-    // Before the write rebaselines them: the effects it writes back are the ones edited since Include.
-    val bypassWarnings = bypassedFxWarnings(includedFx.filter { it.lookFxSettings() != it.includedLookFx?.baseline })
-
-    val (outcome, removal, scenery, fxWritten) = transaction(state.database) {
-        val look = DaoLook.findById(lookId)!!
-        // MERGE never consults the remit predicate; passing "nothing is in remit" states that
-        // rather than leaving a live predicate a later edit could start reading.
-        LookUpdateWrites(
-            writeRecordingIntoLook(look, collapsed, RecordMode.MERGE, state.show.fixtures, { false }, elementParents),
-            removeClearedFromLook(look, cleared, state.show.fixtures, state.show.paletteReferences),
-            writeHeldSceneryIntoLook(look, held, RecordMode.MERGE),
-            writeIncludedFxBack(look, includedFx),
-        )
-    }
-    foldUpdateIntoRecorded(state, changed, cleared)
+    val plan = lookUpdatePlan(state, project, includeTarget, mask, includeFx)
+    val probe = transaction(state.database) { DaoLook.findById(lookId)?.uuid }?.let { LookImpactProbe(state, it) }
+    val (outcome, removal, scenery, fxWritten) = transaction(state.database) { plan.writeTo(DaoLook.findById(lookId)!!) }
+    foldUpdateIntoRecorded(state, plan.changed, plan.cleared)
     // Before the read: the registry still caches the rows from before this write.
     state.show.lookRegistry.invalidate(outcome.lookUuid)
     refreshSourceKeys(state, includeTarget)
-    state.show.programmerStore.forgetIncludedKeys(cleared)
+    state.show.programmerStore.forgetIncludedKeys(plan.cleared)
     state.show.programmerStore.rebaseIncludeTarget()
     // What was written is the new baseline: a second Update writes nothing it already wrote.
-    for (instance in includedFx) {
+    for (instance in plan.includedFx) {
         val origin = instance.includedLookFx ?: continue
         instance.includedLookFx = origin.copy(baseline = instance.lookFxSettings())
     }
     // The rebaseline moved what each reports as `editedSinceInclude`; say so, or the source strip
     // keeps offering an Update that has nothing left to write.
-    if (includedFx.isNotEmpty()) state.show.fxEngine.republishFxStates()
+    if (plan.includedFx.isNotEmpty()) state.show.fxEngine.republishFxStates()
     state.programmerScenery.rebaseline(project.id.value, written = true)
     val republish = republishForLookEdit(state, outcome.lookUuid)
     state.show.fixtures.lookListChanged()
@@ -1004,8 +1104,9 @@ internal fun updateIncludedLook(
             sceneryWritten = scenery.written,
             programmerKeysRefreshed = republish.programmerKeysRefreshed,
             cuesRepublished = republish.cuesRepublished,
+            impact = probe?.let { p -> currentContents(state, outcome.lookUuid)?.let(p::against) },
         ),
-        skipped = skips,
-        warnings = removal.warnings + bypassWarnings,
+        skipped = plan.skips,
+        warnings = removal.warnings + plan.bypassWarnings,
     )
 }

@@ -6,6 +6,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.resources.post
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingContext
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
@@ -19,6 +20,7 @@ import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoPalette
+import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.LookRowDto
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.state.State
@@ -37,6 +39,10 @@ import uk.me.cormack.lighting7.state.State
  */
 @Resource("/{projectId}/looks/{lookId}/press")
 internal class LookPressResource(val projectId: String, val lookId: Int)
+
+/** The press's body, answered with what it would do to the cues layering the Look; nothing is written. */
+@Resource("/{projectId}/looks/{lookId}/press/impact")
+internal class LookPressImpactResource(val projectId: String, val lookId: Int, val exceptCueId: Int? = null)
 
 @Serializable
 internal data class LookPressRequest(
@@ -62,90 +68,108 @@ internal data class LookPressResponse(
 )
 
 internal fun Route.routeApiRestLookReferencePress(state: State) {
-    post<LookPressResource> { resource ->
-        withCurrentProject(state, resource.projectId) { project ->
-            val request = call.receive<LookPressRequest>()
-            val families = try {
-                parseFamilies(request.families)
-            } catch (e: IllegalArgumentException) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad mask"))
-                return@withCurrentProject
-            }
-            val bad = request.targets.filter { TargetRef.ofOrNull(it.type, it.key) == null }
-            if (bad.isNotEmpty()) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse("A target must be a fixture or a group: ${bad.joinToString { "${it.type}:${it.key}" }}"))
-                return@withCurrentProject
-            }
-            val found = transaction(state.database) {
-                val look = DaoLook.findById(resource.lookId)?.takeIf { it.project.id == project.id } ?: return@transaction null
-                val palette = DaoPalette.findById(request.paletteId)?.takeIf { it.project.id == project.id }
-                look.uuid to palette?.let { Triple(it.uuid, it.name, it.isGenericPalette()) }
-            }
-            if (found == null) {
+    post<LookPressResource> { resource -> pressIntoLook(state, resource.projectId, resource.lookId) }
+    post<LookPressImpactResource> { resource ->
+        pressIntoLook(state, resource.projectId, resource.lookId) { project, next ->
+            previewLookImpact(state, project, resource.lookId, resource.exceptCueId) { look -> writeLookChildren(look, next, null) }
+        }
+    }
+}
+
+/** The press, or, given [preview], its answer for the Look's rows as the press would leave them. */
+private suspend fun RoutingContext.pressIntoLook(
+    state: State,
+    projectId: String,
+    lookId: Int,
+    preview: ((DaoProject, List<LookRowDto>) -> LookImpactDto?)? = null,
+) {
+    withCurrentProject(state, projectId) { project ->
+        val request = call.receive<LookPressRequest>()
+        val families = try {
+            parseFamilies(request.families)
+        } catch (e: IllegalArgumentException) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad mask"))
+            return@withCurrentProject
+        }
+        val bad = request.targets.filter { TargetRef.ofOrNull(it.type, it.key) == null }
+        if (bad.isNotEmpty()) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("A target must be a fixture or a group: ${bad.joinToString { "${it.type}:${it.key}" }}"))
+            return@withCurrentProject
+        }
+        val found = transaction(state.database) {
+            val look = DaoLook.findById(lookId)?.takeIf { it.project.id == project.id } ?: return@transaction null
+            val palette = DaoPalette.findById(request.paletteId)?.takeIf { it.project.id == project.id }
+            look.uuid to palette?.let { Triple(it.uuid, it.name, it.isGenericPalette()) }
+        }
+        if (found == null) {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("Look not found"))
+            return@withCurrentProject
+        }
+        val (lookUuid, paletteRead) = found
+        val (paletteUuid, paletteName, generic) = paletteRead ?: run {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("Palette not found"))
+            return@withCurrentProject
+        }
+        val snapshot = state.show.paletteRegistry.snapshot(paletteUuid)
+        if (snapshot == null) {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("Palette not found"))
+            return@withCurrentProject
+        }
+        if (snapshot.effect != null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("$paletteName is an FX palette: its FX joins a Look as an FX, not as values"))
+            return@withCurrentProject
+        }
+        if (request.targets.isEmpty() && generic) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("This palette needs a selection to press onto", code = CODE_PALETTE_NEEDS_SELECTION))
+            return@withCurrentProject
+        }
+        historyLabel("Press $paletteName")
+        val coverage = TargetCoverage { state.show.fixtures }
+        val press = CueReferencePress.of(state, LayerPressRules({ state.show.paletteRegistry }, coverage), coverage)
+        repeat(LOOK_PRESS_ATTEMPTS) {
+            val rows = transaction(state.database) { DaoLook.findById(lookId)?.storedRowDtos() }
+            if (rows == null) {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Look not found"))
                 return@withCurrentProject
             }
-            val (lookUuid, paletteRead) = found
-            val (paletteUuid, paletteName, generic) = paletteRead ?: run {
-                call.respond(HttpStatusCode.NotFound, ErrorResponse("Palette not found"))
+            val result = press.press(snapshot, request.targets, rows.map { it.asCueRow() })
+            if (result.applied && families != null && !maskAllows(families, snapshot.familyOf())) {
+                call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(paletteOutsideMaskMessage(paletteName, snapshot.familyOf(), families), code = CODE_PALETTE_OUTSIDE_MASK),
+                )
                 return@withCurrentProject
             }
-            val snapshot = state.show.paletteRegistry.snapshot(paletteUuid)
-            if (snapshot == null) {
-                call.respond(HttpStatusCode.NotFound, ErrorResponse("Palette not found"))
+            val byUuid = rows.associateBy { it.uuid }
+            // A row the press kept is written back as stored, its order included; a new one
+            // on a cell is stored as Record stores one, under its parent.
+            val next = result.rows.map { row -> byUuid[row.uuid] ?: row.asNewLookRow { key -> elementParentOf(state, key) } }
+            if (preview != null) {
+                val impact = preview(project, next)
+                if (impact == null) call.respond(HttpStatusCode.NotFound, ErrorResponse(LOOK_NOT_FOUND)) else call.respond(impact)
                 return@withCurrentProject
             }
-            if (snapshot.effect != null) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse("$paletteName is an FX palette: its FX joins a Look as an FX, not as values"))
+            val written = transaction(state.database) {
+                val look = DaoLook.findById(lookId) ?: return@transaction null
+                if (look.storedRowDtos() != rows) return@transaction null
+                writeLookChildren(look, next, null)
+                look.toDetailsDto(state)
+            }
+            if (written != null) {
+                republishForLookEdit(state, lookUuid)
+                call.respond(
+                    LookPressResponse(
+                        action = if (result.applied) "applied" else "removed",
+                        released = result.released.size,
+                        look = written,
+                        omitted = result.omitted,
+                        notCovered = result.notCovered,
+                    ),
+                )
                 return@withCurrentProject
             }
-            if (request.targets.isEmpty() && generic) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse("This palette needs a selection to press onto", code = CODE_PALETTE_NEEDS_SELECTION))
-                return@withCurrentProject
-            }
-            historyLabel("Press $paletteName")
-            val coverage = TargetCoverage { state.show.fixtures }
-            val press = CueReferencePress.of(state, LayerPressRules({ state.show.paletteRegistry }, coverage), coverage)
-            repeat(LOOK_PRESS_ATTEMPTS) {
-                val rows = transaction(state.database) { DaoLook.findById(resource.lookId)?.storedRowDtos() }
-                if (rows == null) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("Look not found"))
-                    return@withCurrentProject
-                }
-                val result = press.press(snapshot, request.targets, rows.map { it.asCueRow() })
-                if (result.applied && families != null && !maskAllows(families, snapshot.familyOf())) {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        ErrorResponse(paletteOutsideMaskMessage(paletteName, snapshot.familyOf(), families), code = CODE_PALETTE_OUTSIDE_MASK),
-                    )
-                    return@withCurrentProject
-                }
-                val written = transaction(state.database) {
-                    val look = DaoLook.findById(resource.lookId) ?: return@transaction null
-                    if (look.storedRowDtos() != rows) return@transaction null
-                    val byUuid = rows.associateBy { it.uuid }
-                    // A row the press kept is written back as stored, its order included; a new one
-                    // on a cell is stored as Record stores one, under its parent.
-                    val next = result.rows.map { row -> byUuid[row.uuid] ?: row.asNewLookRow { key -> elementParentOf(state, key) } }
-                    writeLookChildren(look, next, null)
-                    look.toDetailsDto(state)
-                }
-                if (written != null) {
-                    republishForLookEdit(state, lookUuid)
-                    call.respond(
-                        LookPressResponse(
-                            action = if (result.applied) "applied" else "removed",
-                            released = result.released.size,
-                            look = written,
-                            omitted = result.omitted,
-                            notCovered = result.notCovered,
-                        ),
-                    )
-                    return@withCurrentProject
-                }
-            }
-            call.respond(HttpStatusCode.Conflict, ErrorResponse("The Look's rows kept changing under the press — try again", code = CODE_LOOK_ROWS_MOVED))
         }
+        call.respond(HttpStatusCode.Conflict, ErrorResponse("The Look's rows kept changing under the press — try again", code = CODE_LOOK_ROWS_MOVED))
     }
 }
 

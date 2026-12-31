@@ -251,6 +251,7 @@ internal fun restHistoryLabel(path: String, method: HttpMethod = HttpMethod.Post
         "update" -> "Update"
         "record" -> "Record"
         "record-look" -> "Record Look"
+        "put-into-look" -> "Put into the Look"
         else -> words.lastOrNull()?.replace('-', ' ')?.replaceFirstChar { it.uppercase() } ?: "Change"
     }
 }

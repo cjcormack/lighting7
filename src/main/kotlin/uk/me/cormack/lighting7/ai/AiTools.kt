@@ -2,6 +2,9 @@ package uk.me.cormack.lighting7.ai
 
 import uk.me.cormack.lighting7.fx.stackEntryPositions
 import uk.me.cormack.lighting7.fx.StackEntryPositions
+import uk.me.cormack.lighting7.routes.LookImpactProbe
+import uk.me.cormack.lighting7.routes.currentContents
+import uk.me.cormack.lighting7.routes.includedLookUpdateImpact
 import uk.me.cormack.lighting7.routes.runFixtureCommand
 import uk.me.cormack.lighting7.routes.FixtureCommandResult
 import uk.me.cormack.lighting7.dmx.UnparkOutcome
@@ -89,6 +92,7 @@ class AiTools(private val state: State) {
         setBlindTool,
         applyPaletteTool,
         recordLookTool,
+        putIntoLookTool,
         createPaletteTool,
         setSceneryTool,
         moveSceneryTool,
@@ -147,6 +151,7 @@ class AiTools(private val state: State) {
                 "set_blind" -> programmer.setBlind(input)
                 "apply_palette" -> programmer.applyPalette(input)
                 "record_look" -> programmer.recordLook(input)
+                "put_into_look" -> programmer.putIntoLook(input)
                 "create_palette" -> executeCreatePalette(input)
                 "set_scenery" -> executeSetScenery(input)
                 "move_scenery" -> executeMoveScenery(input)
@@ -288,6 +293,11 @@ class AiTools(private val state: State) {
             writes
         }
 
+        val probe = if (values != null || effects != null || scenery != null) {
+            transaction(state.database) { DaoLook.findById(lookId)?.takeIf { it.project.id == project.id }?.uuid }?.let { LookImpactProbe(state, it) }
+        } else {
+            null
+        }
         var refusal: String? = null
         val written = transaction(state.database) {
             val look = DaoLook.findById(lookId)?.takeIf { it.project.id == project.id }
@@ -311,6 +321,7 @@ class AiTools(private val state: State) {
         // new scenery from.
         val republished = if (contentsChanged) republishForLookEdit(state, uuid) else null
         if (name != null || notesGiven || scenery != null) state.show.fixtures.lookListChanged()
+        val impact = probe?.let { p -> currentContents(state, uuid)?.let(p::against) }
 
         val changed = listOfNotNull(
             "name".takeIf { name != null },
@@ -322,10 +333,11 @@ class AiTools(private val state: State) {
         return ToolExecutionResult(
             success = true,
             description = "Updated look '$lookName' (id=$lookId): ${changed.joinToString(", ")}" +
-                (republished?.cuesRepublished?.takeIf { it.isNotEmpty() }?.let { ", ${it.size} live cue(s) moved" } ?: ""),
+                (impact?.let { "; ${impactSentence(it.changed, it.kept)}" } ?: ""),
             result = buildJsonObject {
                 put("lookId", lookId)
                 put("name", lookName)
+                putImpact(impact)
                 put("changed", buildJsonArray { changed.forEach { add(it) } })
                 values?.let { put("valueCount", it.rows.size); putLookValues(it) }
                 effects?.let { put("fxCount", it.size); putFxSkips(fxSkips) }
@@ -1674,6 +1686,8 @@ class AiTools(private val state: State) {
             return errorResult(e.message ?: "No such project")
         }
         val problems = mutableListOf<String>()
+        val lookUuid = lookId?.let { id -> transaction(state.database) { DaoLook.findById(id)?.takeIf { it.project.id == project.id }?.uuid } }
+        val probe = lookUuid?.let { LookImpactProbe(state, it) }
         val written = transaction(state.database) {
             val elements = sceneryElementsOf(project)
             when {
@@ -1707,14 +1721,17 @@ class AiTools(private val state: State) {
             stackId != null -> state.show.fixtures.cueStackListChanged()
             else -> state.show.fixtures.lookListChanged()
         }
+        val impact = probe?.let { p -> currentContents(state, lookUuid)?.let(p::against) }
         return ToolExecutionResult(
             success = true,
-            description = "Set the scenery of ${written.first}: ${written.second} change(s)",
+            description = "Set the scenery of ${written.first}: ${written.second} change(s)" +
+                (impact?.let { "; ${impactSentence(it.changed, it.kept)}" } ?: ""),
             result = buildJsonObject {
                 cueId?.let { put("cueId", it) }
                 stackId?.let { put("stackId", it) }
                 lookId?.let { put("lookId", it) }
                 put("changes", written.second)
+                putImpact(impact)
             }.toString(),
         )
     }
@@ -2485,13 +2502,17 @@ class AiTools(private val state: State) {
                         }
                     })
                     put("unattributedKeys", result.checklist.unattributed.size)
+                    if (targets == null) {
+                        putImpact(includedLookUpdateImpact(state, state.projectManager.currentProject, mask, input["includeFx"]?.jsonPrimitive?.booleanOrNull ?: true))
+                    }
                 }.toString()
             )
             is UpdateCoreResult.LookUpdated -> ToolExecutionResult(
                 success = true,
                 description = "Updated look '${result.result.lookName}' — ${result.result.rowsWritten} row(s), " +
                     "${result.result.fxWritten} FX and ${result.result.sceneryWritten} scenery change(s) written, " +
-                    "${result.result.rowsRemoved} row(s) removed",
+                    "${result.result.rowsRemoved} row(s) removed" +
+                    result.result.impact?.let { "; ${impactSentence(it.changed, it.kept)}" }.orEmpty(),
                 result = buildJsonObject {
                     put("mode", "A")
                     put("applied", result.result.wroteAnything)
@@ -2501,6 +2522,7 @@ class AiTools(private val state: State) {
                     put("rowsRemoved", result.result.rowsRemoved)
                     put("fxWritten", result.result.fxWritten)
                     put("sceneryWritten", result.result.sceneryWritten)
+                    putImpact(result.result.impact)
                     putSkips(result.skipped)
                     putStrings("warnings", result.warnings)
                 }.toString()

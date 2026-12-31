@@ -43,10 +43,13 @@ import { FAMILY_LABELS } from '@/lib/attributeFamily'
 import type { CellClickEvent, CellRef } from '@/components/sheet/cellSelectionModel'
 import type { ColumnKey } from '@/components/fixtures-list/columns'
 import type { CueTarget } from '@/api/cuesApi'
+import type { PutIntoLookRequest, PutIntoLookValue } from '@/api/looksApi'
 import { ExpandAllButton } from '@/components/fixtures-list/ExpandAllButton'
 import { useCueRowStore, type CueRowStoreValue } from './CueRowStore'
 import { useCueValuesView, type CueValuesView } from './CueValuesView'
 import { CueEditorIsolation } from './editorIsolation'
+import { PutIntoLookButton } from '@/components/looks/PutIntoLookButton'
+import { PutIntoLookDialog } from '@/components/looks/PutIntoLookDialog'
 import { CopyTheValues } from '@/components/looks/CopyTheValues'
 import { cueReferencesIn } from './cueReferences'
 import { useFixtureColourIndex } from '@/hooks/useFixtureColourIndex'
@@ -334,6 +337,48 @@ function CueValuesGridBody({
     },
     [closeCellEditor, eachProperty, groupWriters, reachOf, readOnly, store, visibleColumns, writers],
   )
+  const [putting, setPutting] = useState<PutIntoLookValue[] | null>(null)
+  const closePutting = useCallback(() => setPutting(null), [])
+  const { putIntoLook } = store
+  /** *Put into the Look…*: the cue's own rows these cells stand for, for the desk to plan. */
+  const putReach = useCallback(
+    (reach: readonly { col: ColumnKey; rows: readonly Row[] }[]) => {
+      const values: PutIntoLookValue[] = []
+      const throughGroups: { name: string; attribute: string }[] = []
+      eachProperty(reach, {
+        group: (row, attribute) => {
+          if (store.ownGroups.has(row.name)) values.push({ targetType: 'group', targetKey: row.name, attribute })
+        },
+        head: (key, attribute) => {
+          const source = store.lookup(key, attribute)?.source
+          if (source?.kind !== 'own') return
+          if (source.targetType === 'group') throughGroups.push({ name: source.targetKey, attribute })
+          else values.push({ targetType: 'fixture', targetKey: key, attribute })
+        },
+      })
+      closeCellEditor()
+      const left = throughGroups.filter((g) => !values.some((v) => v.targetType === 'group' && v.targetKey === g.name && v.attribute === g.attribute))
+      const groups = [...new Set(left.map((g) => g.name))].join(', ')
+      if (values.length > 0) {
+        setPutting(values)
+        if (groups) toast.info(`Left out the heads showing ${groups}’s row. Put it into the Look from there.`)
+      } else if (groups) toast.info(`The value is ${groups}’s row. Put it into the Look from there.`)
+      else toast.info('Nothing of this cue’s own here to put into a Look')
+    },
+    [closeCellEditor, eachProperty, store],
+  )
+  const sendPut = useCallback(
+    async (request: PutIntoLookRequest) => {
+      if (putIntoLook == null) throw new Error('This cue holds no Look')
+      return putIntoLook(request)
+    },
+    [putIntoLook],
+  )
+  const puts = putIntoLook != null && !readOnly
+  const selectedRows = useMemo(
+    () => rowSelection.orderedSelected.map((id) => rowById.get(id)).filter((row): row is Row => row != null),
+    [rowById, rowSelection.orderedSelected],
+  )
   // An editor open as the grid closes to edits would go on offering its slider.
   useEffect(() => {
     if (readOnly) closeCellEditor()
@@ -525,6 +570,7 @@ function CueValuesGridBody({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-cue-values-grid data-key-active={isRegion ? '' : undefined}>
       {dialogs.local}
+      {putIntoLook != null && <PutIntoLookDialog values={putting} send={sendPut} onClose={closePutting} />}
       <div className="@container">
         <SelectionBar
           rowLabel={rowSelection.count > 0 ? `${rowSelection.count} ${rowSelection.count === 1 ? 'row' : 'rows'}` : null}
@@ -549,6 +595,11 @@ function CueValuesGridBody({
                   onSet={toggleCellEditor}
                   onClear={clearSelectedCells}
                   spread={<SpreadPopover columns={spreadColumns} projectId={store.projectId} scopeLabel={scopeLabel} />}
+                />
+              )}
+              {puts && (
+                <PutIntoLookButton
+                  onPress={() => putReach(cellCount > 0 ? marqueeByColumn : visibleColumns.map((col) => ({ col, rows: selectedRows })))}
                 />
               )}
               {cellCount > 0 && <span aria-hidden className="h-5 w-px bg-border" />}
@@ -588,6 +639,7 @@ function CueValuesGridBody({
             onBeginCellEdit={onBeginCellEdit}
             onCellCommit={onCellCommit}
             onBackToLook={backToLook}
+            onPutIntoLook={puts ? (row, col) => putReach(reachOf(row, col)) : undefined}
             batchFor={batchFor}
             scopeLabel={scopeLabel}
             onShowInfo={noop}

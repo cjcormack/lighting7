@@ -408,6 +408,8 @@ internal data class ProgrammerLookUpdateResult(
     /** What the re-resolve moved: live consumers of the Look. */
     val programmerKeysRefreshed: Int,
     val cuesRepublished: List<Int>,
+    /** Which cues the write changed and which kept their own. */
+    val impact: LookImpactDto? = null,
 ) {
     /** Whether the Update changed the Look at all. Derived, so not on the wire. */
     val wroteAnything: Boolean get() = rowsWritten + rowsRemoved + fxWritten + sceneryWritten > 0
@@ -426,6 +428,8 @@ internal data class ProgrammerUpdateResponse(
      */
     val lookResult: ProgrammerLookUpdateResult? = null,
     val checklist: ProgrammerUpdateChecklistDto? = null,
+    /** On a preview with a Look included: which cues writing back into it would change. */
+    val lookImpact: LookImpactDto? = null,
     val skipped: List<ProgrammerSkipDto> = emptyList(),
     val warnings: List<String> = emptyList(),
 )
@@ -464,7 +468,12 @@ internal suspend fun RoutingContext.handleProgrammerUpdate(state: State) {
             )
 
             is UpdateCoreResult.Checklist -> call.respond(
-                ProgrammerUpdateResponse(applied = false, mode = "CHECKLIST", checklist = result.checklist),
+                ProgrammerUpdateResponse(
+                    applied = false,
+                    mode = "CHECKLIST",
+                    checklist = result.checklist,
+                    lookImpact = if (request.targets == null) includedLookUpdateImpact(state, project, mask, request.includeFx) else null,
+                ),
             )
 
             is UpdateCoreResult.LookUpdated -> call.respond(

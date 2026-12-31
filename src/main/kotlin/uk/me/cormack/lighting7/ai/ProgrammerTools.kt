@@ -15,6 +15,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import org.jetbrains.exposed.v1.core.and
@@ -44,6 +45,10 @@ import uk.me.cormack.lighting7.routes.ProgrammerFxRequest
 import uk.me.cormack.lighting7.routes.pressBareFx
 import uk.me.cormack.lighting7.routes.CODE_PALETTE_NEEDS_SELECTION
 import uk.me.cormack.lighting7.routes.CODE_PALETTE_OUTSIDE_MASK
+import uk.me.cormack.lighting7.routes.PutIntoLookResponse
+import uk.me.cormack.lighting7.routes.PutValueDto
+import uk.me.cormack.lighting7.routes.putCueValuesIntoLook
+import uk.me.cormack.lighting7.routes.putProgrammerValuesIntoLook
 import uk.me.cormack.lighting7.routes.RecordLookCoreResult
 import uk.me.cormack.lighting7.routes.RecordMode
 import uk.me.cormack.lighting7.routes.setProgrammerBlind
@@ -62,7 +67,7 @@ import uk.me.cormack.lighting7.state.State
 
 /**
  * The programmer tools that write it: `set_programmer`, `clear_programmer`, `set_blind`,
- * `apply_palette` and `record_look`. Each is a door onto the code a desk gesture already goes
+ * `apply_palette`, `record_look` and `put_into_look`. Each is a door onto the code a desk gesture already goes
  * through — the picker's WEB write, Clear and Release, the Blind switch, the palette chip's ⌥click
  * and tap, Record to Look — so a model and the operator cannot get two different answers.
  * All act on the current project.
@@ -431,7 +436,8 @@ internal class ProgrammerTools(private val state: State) {
                 ToolExecutionResult(
                     success = true,
                     description = (if (r.created) "Recorded new look" else "Recorded into look") +
-                        " '${r.look.name}' (id=${r.look.id}) — ${r.rowsWritten} row(s) written, ${r.rowsRemoved} removed",
+                        " '${r.look.name}' (id=${r.look.id}) — ${r.rowsWritten} row(s) written, ${r.rowsRemoved} removed" +
+                        r.impact?.let { "; ${impactSentence(it.changed, it.kept)}" }.orEmpty(),
                     result = buildJsonObject {
                         put("lookId", r.look.id)
                         put("name", r.look.name)
@@ -441,6 +447,7 @@ internal class ProgrammerTools(private val state: State) {
                         put("fxWritten", r.fxWritten)
                         put("sceneryWritten", r.sceneryWritten)
                         put("sceneryRemoved", r.sceneryRemoved)
+                        putImpact(r.impact)
                         put("rows", buildJsonArray {
                             for (row in r.look.rows) {
                                 addJsonObject {
@@ -466,6 +473,43 @@ internal class ProgrammerTools(private val state: State) {
                     }.toString(),
                 )
             }
+        }
+    }
+
+    fun putIntoLook(input: JsonObject): ToolExecutionResult = guarded { putIntoLookUnguarded(input) }
+
+    private fun putIntoLookUnguarded(input: JsonObject): ToolExecutionResult {
+        val targets = parseTargets(input, required = true).getOrElse { return errorResult(it.message ?: "Bad arguments") }!!
+        val attributes = (input.present("attributes") as? JsonArray)
+            ?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return errorResult("'attributes' must be strings") }
+            ?.takeIf { it.isNotEmpty() }
+            ?: return errorResult("Missing 'attributes': the attributes of those targets to put into the look")
+        if (targets.isEmpty()) return errorResult("'targets' was empty")
+        val values = targets.flatMap { target -> attributes.map { PutValueDto(target.discriminator, target.key, it) } }
+        val project = state.projectManager.currentProject
+        val lookId = input.integer("lookId")
+        val token = input.text("token")
+        val cueId = input.integer("cueId")
+        val answer = if (cueId != null) {
+            putCueValuesIntoLook(state, project, cueId, values, lookId, token) ?: return errorResult("Cue not found: $cueId")
+        } else {
+            putProgrammerValuesIntoLook(state, project, values, lookId, token)
+        }
+        val plan = impactJson.encodeToJsonElement(PutIntoLookResponse.serializer(), answer).jsonObject
+        val body = plan.toString()
+        val into = answer.looks.joinToString("; ") { "${it.values} value(s) into '${it.lookName}': ${impactSentence(it.changed, it.kept)}" }
+        return when {
+            answer.applied -> ToolExecutionResult(true, "Put $into", body)
+            answer.refusals.isNotEmpty() -> "Nothing written. ${answer.refusals.joinToString("; ") { it.message }}".let { problem ->
+                ToolExecutionResult(false, problem, JsonObject(plan + ("error" to JsonPrimitive(problem))).toString())
+            }
+            answer.token == null -> ToolExecutionResult(
+                true,
+                "Nothing written yet. No look in the cue sets ${answer.unset?.values} of these: call again with lookId, one of the candidates",
+                body,
+            )
+            answer.stale -> ToolExecutionResult(true, "Nothing written: something moved since that token, so this is the plan afresh. Would put $into", body)
+            else -> ToolExecutionResult(true, "Nothing written yet. Would put $into. Send the token back to do it", body)
         }
     }
 

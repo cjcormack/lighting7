@@ -116,6 +116,9 @@ import {
   ROW_C_RIG_WORD_CLASS,
   ROW_C_VERB_WORD_CLASS,
 } from '../programmer/rowCFolds'
+import { PutIntoLookButton } from '@/components/looks/PutIntoLookButton'
+import { ProgrammerPutIntoLook } from '../programmer/ProgrammerPutIntoLook'
+import type { PutIntoLookValue } from '@/api/looksApi'
 import { ReleaseTargetsButton } from '../fixtureSheet/ReleaseTargetsButton'
 import { useReleaseTargets } from '../fixtureSheet/useRelease'
 import { useSelectionCommandDoors } from '../programmer/selectionCommandDoors'
@@ -181,6 +184,8 @@ export interface FixturesListContainerProps {
    * below, which the programmer trades away for the marquee's.
    */
   showOwnership?: boolean
+  /** The programmer holds a Look for *Put into the Look…* to write to. */
+  holdsLooks?: boolean
   /**
    * The project the list is of — its route's. A prop rather than `useParams`, so the container holds
    * no router subscription: the programmer keeps it mounted under its other tables, whose filters
@@ -323,6 +328,7 @@ export function FixturesListContainer({
   grouped,
   selectionScope,
   showOwnership = false,
+  holdsLooks = false,
   projectId,
   enableDeepLinkSelect = true,
   respondToIncludeSelection = false,
@@ -1008,21 +1014,22 @@ export function FixturesListContainer({
     if (!found && layerNames.size > 0 && isOwnScope(scope)) toast.info(nothingOwnMessage(layerNames, 'Yours'))
   }, [canClearCells, clearCellFx, columnTargets, scope, writers])
 
+  /** What an edit from this cell reaches: the marquee, else the selected rows, else its own row. */
+  const reachOf = useCallback(
+    (row: Row, col: ColumnKey): readonly SpreadColumn[] =>
+      cellSelection.isSelected(row.id, col)
+        ? columnTargets
+        : [{ col, targets: row.kind !== 'divider' && selection.isSelected(row.id) ? selectedTargets : rowWriteTargets(row) }],
+    [cellSelection, columnTargets, selectedTargets, selection],
+  )
+
   /**
    * *Back to the Look* in a cell's editor: take off the own values that cover a layer's, over what an
    * edit from that cell would write. Own values over nothing, and the cells' effects, stay.
    */
   const backToLook = useCallback(
     (row: Row, col: ColumnKey) => {
-      const reach = cellSelection.isSelected(row.id, col)
-        ? columnTargets
-        : [
-            {
-              col,
-              targets: row.kind !== 'divider' && selection.isSelected(row.id) ? selectedTargets : rowWriteTargets(row),
-            },
-          ]
-      const { cells, sheetCells } = propertiesOf(reach)
+      const { cells, sheetCells } = propertiesOf(reachOf(row, col))
       const covering = cells.filter(
         ({ key, attribute }) => localEntry(lightingApi.programmer.getKeyState(key, attribute))?.layer != null,
       )
@@ -1034,7 +1041,22 @@ export function FixturesListContainer({
       }
       closeCellEditor()
     },
-    [cellSelection, closeCellEditor, columnTargets, selectedTargets, selection, writers],
+    [closeCellEditor, reachOf, writers],
+  )
+
+  const [putting, setPutting] = useState<PutIntoLookValue[] | null>(null)
+  const closePutting = useCallback(() => setPutting(null), [])
+  /** *Put into the Look…* over [reach]: the operator's own values among it, for the desk to plan. */
+  const putReach = useCallback(
+    (reach: readonly SpreadColumn[]) => {
+      const values = propertiesOf(reach)
+        .cells.filter(({ key, attribute }) => localEntry(lightingApi.programmer.getKeyState(key, attribute)) != null)
+        .map(({ key, attribute }): PutIntoLookValue => ({ targetType: 'fixture', targetKey: key, attribute }))
+      closeCellEditor()
+      if (values.length > 0) setPutting(values)
+      else toast.info('Nothing of your own here to put into a Look')
+    },
+    [closeCellEditor],
   )
 
   // Continuous drag commits (slider/colour/position editors fire per pointer
@@ -1777,6 +1799,7 @@ export function FixturesListContainer({
   // the group and an element row that head — live in All, Yours and Output, and refused with the reason
   // while a Look or palette layer is focused, where writes go to the layer and a wipe of your own would
   // surprise.
+  const puts = isProgrammer && holdsLooks && isOwnScope(scope)
   const cellCopy = cellActionCopy(scope, focusedPalette != null, cellCount)
   const programmerActions =
     locateTargets.length > 0 ? (
@@ -1802,6 +1825,11 @@ export function FixturesListContainer({
           wordClass={ROW_C_VERB_WORD_CLASS}
         />
         {routeProjectId != null && <ProgrammerAddFxButton projectId={routeProjectId} wordClass={ROW_C_VERB_WORD_CLASS} closeTrace={rowCCloseTrace} />}
+        {puts && (
+          <PutIntoLookButton
+            onPress={() => putReach(cellCount > 0 ? columnTargets : visibleColumns.map((col) => ({ col, targets: selectedTargets })))}
+          />
+        )}
         <ReleaseTargetsButton
           targets={releaseTargets}
           wordClass={ROW_C_VERB_WORD_CLASS}
@@ -1929,6 +1957,7 @@ export function FixturesListContainer({
           onBeginCellEdit={handleBeginCellEdit}
           onCellCommit={handleCellCommit}
           onBackToLook={backToLook}
+          onPutIntoLook={puts ? (row, col) => putReach(reachOf(row, col)) : undefined}
           batchFor={batchFor}
           scopeLabel={scopeLabel}
           // The route's, as a number, for the **programmer alone** — what the popup's Palettes band
@@ -1961,6 +1990,7 @@ export function FixturesListContainer({
 
       {renderFooter?.({ fixtureCount, groupCount, selectedCount: locateTargets.length })}
 
+      {isProgrammer && holdsLooks && <ProgrammerPutIntoLook projectId={projectId} values={putting} onClose={closePutting} />}
       <FixtureDetailModal fixtureKey={infoFixtureKey} onClose={() => setInfoFixtureKey(null)} />
       <GroupDetailModal groupName={infoGroupName} onClose={() => setInfoGroupName(null)} />
     </div>

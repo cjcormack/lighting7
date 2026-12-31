@@ -1394,7 +1394,7 @@ object ProgrammerHandler {
      * fine half on its own, so one left held would keep the position's family in a Look or a cue
      * after Update.
      */
-    private fun fineHalvesOf(fixture: GroupableFixture, attribute: String): List<String> {
+    internal fun fineHalvesOf(fixture: GroupableFixture, attribute: String): List<String> {
         val axes = LocateValueResolver.axesOf(fixture) ?: return emptyList()
         val category = if (canonicalAttributeName(attribute) == "position") {
             null

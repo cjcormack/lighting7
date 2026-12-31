@@ -37,6 +37,10 @@ private val logger = LoggerFactory.getLogger("lookAbsorbFx")
 @Resource("/{projectId}/looks/{lookId}/absorb-fx")
 internal class LookAbsorbFxResource(val projectId: String, val lookId: Int)
 
+/** The absorb's body, answered with what it would do to the cues layering the Look; nothing is written. */
+@Resource("/{projectId}/looks/{lookId}/absorb-fx/impact")
+internal class LookAbsorbFxImpactResource(val projectId: String, val lookId: Int, val exceptCueId: Int? = null)
+
 @Serializable
 internal data class LookAbsorbFxRequest(
     /** `FxInstance.id`s, which must be loose programmer-band effects. */
@@ -50,6 +54,15 @@ internal data class LookAbsorbFxResponse(
 )
 
 internal fun Route.routeApiRestLookAbsorbFx(state: State) {
+    post<LookAbsorbFxImpactResource> { resource ->
+        withCurrentProject(state, resource.projectId) { project ->
+            val effects = programmerBandFxById(state, call.receive<LookAbsorbFxRequest>().fxIds)
+            val impact = previewLookImpact(state, project, resource.lookId, resource.exceptCueId) { look ->
+                writeLookFx(look, effects, RecordMode.MERGE)
+            }
+            if (impact == null) call.respond(HttpStatusCode.NotFound, ErrorResponse(LOOK_NOT_FOUND)) else call.respond(impact)
+        }
+    }
     post<LookAbsorbFxResource> { resource ->
         withCurrentProject(state, resource.projectId) { project ->
             val request = call.receive<LookAbsorbFxRequest>()

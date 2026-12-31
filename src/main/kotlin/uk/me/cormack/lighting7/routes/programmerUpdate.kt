@@ -251,6 +251,8 @@ internal class StoredValueRow<R>(
     val landsAs: (headKey: String) -> String? = { null },
     /** Whether the row plays on a head at all: a group row plays nothing on a member without its attribute. */
     val takes: (headKey: String) -> Boolean = { true },
+    /** The heads the row plays on for a head it reaches: a reference's cells, where the parent takes nothing itself. */
+    val fans: (headKey: String) -> List<String> = ::listOf,
 )
 
 /**
@@ -265,13 +267,24 @@ internal fun referenceLanding(fixtures: Fixtures, references: PaletteReferences?
     }
 }
 
+/** A stored row's [StoredValueRow.fans] for its [value]; the head itself for a literal. */
+internal fun referenceFan(fixtures: Fixtures, references: PaletteReferences?, attribute: String, value: String): (String) -> List<String> {
+    val uuid = PaletteReferences.uuidOf(value) ?: return ::listOf
+    if (references == null) return ::listOf
+    return { headKey ->
+        runCatching { fixtures.untypedGroupableFixture(headKey) }.getOrNull()
+            ?.let { head -> references.resolveFanned(head, attribute, uuid).map { it.first.targetKey } }
+            ?: listOf(headKey)
+    }
+}
+
 /** What deleting cleared keys does to one cue's or Look's rows. */
 internal class ClearedRemoval<R>(
     /** Each cleared key's own row, and every group row covering a cleared member. */
     val delete: List<R>,
     /**
-     * The member rows a deleted group row leaves behind — the group row to copy and the member it now
-     * names — for every member still held that has no row of its own.
+     * The rows a deleted row leaves behind — the row to copy and the head it now names: a group row's
+     * members, and a fanned reference's cells, still held and with no row of their own.
      */
     val split: List<Pair<R, String>>,
     /** Cleared keys no row here names, alone or through a group. */
@@ -284,7 +297,8 @@ internal class ClearedRemoval<R>(
  * A key's own row goes. A group row covering a cleared member goes too, and is **split**: each member
  * not cleared and without a row of its own gets the group row's value, so the members the operator
  * kept play on and the cleared one plays nothing — even where a direct row overrode it, which would
- * otherwise leave the group row driving it once the direct row went.
+ * otherwise leave the group row driving it once the direct row went. A reference fanned onto a
+ * parent's cells ([StoredValueRow.fans]) is split the same way, by cell.
  */
 internal fun <R> planClearedRemoval(
     rows: List<StoredValueRow<R>>,
@@ -293,9 +307,14 @@ internal fun <R> planClearedRemoval(
 ): ClearedRemoval<R> {
     val clearedKeys = cleared.mapTo(HashSet()) { it.fixtureKey to canonicalAttributeName(it.attribute) }
     fun StoredValueRow<R>.attributeAt(head: String) = canonicalAttributeName(landsAs(head) ?: attribute)
-    val direct = rows
-        .filter { it.targetType == TargetRef.Fixture.TYPE }
-        .mapTo(HashSet()) { it.targetKey to it.attributeAt(it.targetKey) }
+    fun StoredValueRow<R>.landsOn(head: String) = fans(head).map { it to attributeAt(it) }
+    val direct = HashSet<Pair<String, String>>()
+    val fanned = HashSet<Pair<String, String>>()
+    for (stored in rows) {
+        if (stored.targetType != TargetRef.Fixture.TYPE) continue
+        val keys = stored.landsOn(stored.targetKey)
+        (if (keys.singleOrNull()?.first == stored.targetKey) direct else fanned) += keys
+    }
     val delete = ArrayList<R>()
     val split = ArrayList<Pair<R, String>>()
     val handled = HashSet<Pair<String, String>>()
@@ -304,22 +323,24 @@ internal fun <R> planClearedRemoval(
     for (stored in rows) {
         when (stored.targetType) {
             TargetRef.Fixture.TYPE -> {
-                val key = stored.targetKey to stored.attributeAt(stored.targetKey)
-                if (key in clearedKeys) {
-                    delete += stored.row
-                    handled += key
-                }
-            }
-            TargetRef.Group.TYPE -> {
-                val members = membersOf(stored.targetKey) ?: continue
-                val keys = members.map { it to stored.attributeAt(it) }
+                val keys = stored.landsOn(stored.targetKey)
                 val hit = keys.filter { it in clearedKeys }
                 if (hit.isEmpty()) continue
                 delete += stored.row
                 handled += hit
-                for ((member, key) in members.zip(keys)) {
-                    if (key in clearedKeys || key in direct || !stored.takes(member) || !splitKeys.add(key)) continue
-                    split += stored.row to member
+                for (key in keys) if (key !in clearedKeys && key !in direct && splitKeys.add(key)) split += stored.row to key.first
+            }
+            TargetRef.Group.TYPE -> {
+                val members = membersOf(stored.targetKey) ?: continue
+                val keys = members.map(stored::landsOn)
+                val hit = keys.flatten().filter { it in clearedKeys }
+                if (hit.isEmpty()) continue
+                delete += stored.row
+                handled += hit
+                for ((member, landed) in members.zip(keys)) {
+                    if (!stored.takes(member)) continue
+                    val left = landed.filter { it !in clearedKeys && it !in direct && it !in fanned && splitKeys.add(it) }
+                    if (left.size == landed.size) split += stored.row to member else left.forEach { split += stored.row to it.first }
                 }
             }
         }
@@ -361,6 +382,7 @@ internal fun removeClearedFromCue(
                 it, it.targetType, it.targetKey, it.attribute,
                 referenceLanding(fixtures, references, it.attribute, it.value),
                 rowTakes(fixtures, it.attribute, it.value),
+                referenceFan(fixtures, references, it.attribute, it.value),
             )
         },
         cleared,

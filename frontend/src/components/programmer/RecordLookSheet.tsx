@@ -24,17 +24,20 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { CueTarget } from '@/api/cuesApi'
+import type { LookImpact } from '@/api/looksApi'
 import { formatError } from '@/lib/formatError'
 import { useLookListQuery } from '@/store/looks'
-import { useRecordLookMutation } from '@/store/programmerOps'
+import { useRecordLookImpactMutation, useRecordLookMutation } from '@/store/programmerOps'
 import { selectTargetKeys } from '@/store/selectionSlice'
 import type {
+  RecordLookRequest,
   RecordMode,
   RecordSource,
 } from '@/store/programmerOps'
 import { MaskPicker, maskIsEmpty, maskToWire, maskValueKey, type MaskValue } from './maskPicker'
 import { useWindowMaskReader } from '@/hooks/useWindowMaskReader'
 import { RecordSceneryRow } from './RecordSceneryRow'
+import { LookImpactLines } from '@/components/looks/LookImpactLines'
 import { RecordReferencesNote } from './RecordReferencesNote'
 import { announceWrite, recordLookNote } from './writeToasts'
 import { trackHistoryWrites } from '@/store/restApi'
@@ -209,23 +212,25 @@ export function RecordLookSheet({
   // this sheet is open, and sending an empty `targets` is a 400, not a whole-rig record.
   const scoped = (makeLayer || selectedOnly) && selection.length > 0
 
+  const request: RecordLookRequest = {
+    projectId,
+    mode,
+    source,
+    mask: maskToWire(mask),
+    lookId: creating ? undefined : Number(lookId),
+    name: creating ? name.trim() : undefined,
+    notes: creating && notes.trim() !== '' ? notes.trim() : undefined,
+    targets: scoped ? selection : undefined,
+    fxIds: fxIds.length > 0 ? fxIds : undefined,
+    scenery: includeScenery,
+    asLayer: creating && (makeLayer || asLayer) ? true : undefined,
+  }
+
   const submit = async () => {
     if (done) return
     const writes = trackHistoryWrites(['recordLook'])
     try {
-      const response = await record({
-        projectId,
-        mode,
-        source,
-        mask: maskToWire(mask),
-        lookId: creating ? undefined : Number(lookId),
-        name: creating ? name.trim() : undefined,
-        notes: creating && notes.trim() !== '' ? notes.trim() : undefined,
-        targets: scoped ? selection : undefined,
-        fxIds: fxIds.length > 0 ? fxIds : undefined,
-        scenery: includeScenery,
-        asLayer: creating && (makeLayer || asLayer) ? true : undefined,
-      }).unwrap()
+      const response = await record(request).unwrap()
       setDone(true)
       announceWrite(recordLookNote(response), entryUndoAction(projectId, writes.stop()))
       onOpenChange(false)
@@ -403,6 +408,8 @@ export function RecordLookSheet({
             destination="look"
           />
 
+          {!creating && canSubmit && !done && <RecordedInto request={request} />}
+
           {error != null && (
             <Alert variant="destructive">
               <XCircle className="size-4" />
@@ -424,6 +431,37 @@ export function RecordLookSheet({
     </Sheet>
   )
 }
+
+/** What recording into the chosen Look would do to the cues using it, asked again as the form moves. */
+function RecordedInto({ request }: { request: RecordLookRequest }) {
+  const [count] = useRecordLookImpactMutation()
+  const [answer, setAnswer] = useState<{ impact: LookImpact } | { error: string } | null>(null)
+  const requestRef = useRef(request)
+  requestRef.current = request
+  const key = JSON.stringify(request)
+  useEffect(() => {
+    let stale = false
+    setAnswer(null)
+    const timer = window.setTimeout(() => {
+      count(requestRef.current)
+        .unwrap()
+        .then((impact) => !stale && setAnswer({ impact }))
+        .catch((e: unknown) => !stale && setAnswer({ error: formatError(e) }))
+    }, COUNT_DELAY_MS)
+    return () => {
+      stale = true
+      window.clearTimeout(timer)
+    }
+  }, [key, count])
+  if (answer == null) return <p className="text-xs text-muted-foreground">Counting the cues using this look…</p>
+  return 'error' in answer ? (
+    <p className="text-xs text-destructive">{answer.error}</p>
+  ) : (
+    <LookImpactLines impact={answer.impact} every />
+  )
+}
+
+const COUNT_DELAY_MS = 200
 
 /**
  * The mask picker plus the per-family counts of what the programmer is holding.

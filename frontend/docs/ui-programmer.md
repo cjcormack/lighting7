@@ -1342,6 +1342,24 @@ Things that will bite:
   button in the cell, where it would be a press inside the marquee's own target. **⌫ over cells only a
   Look sets writes nothing and says why** (`nothingOwnMessage`: *Nothing of your own to take off here —
   Whole Stage sets it*).
+- ***Put into the Look…* sits beside it**, on any cell holding a value of your own, over a Look or not,
+  and on row C for the selection (`PutIntoLookButton`, from `@[900px]`; below that the cell's editor
+  reaches the whole selection). It is there in All and Yours while the programmer holds a Look
+  (`holdsLooks`). `PutIntoLookDialog` opens on the desk's plan: each Look with its own count, the cues that
+  change and those that keep what they have (`LookImpactLines`), a choice of Look for values none sets, or
+  why it is refused. A plan overtaken since is shown afresh and asked again. The toast's Undo takes back
+  both the values and the Look (lighting7 `docs/lighting-composition-model.md` §"Put into the Look").
+- **The first edit to a focused Look that other cues use is held** (`LookRowStore`, by
+  `useHeldLookEdit` and `HeldLookEditDialog`): the desk counts the cues first, and nothing is written before the answer. A value,
+  a palette press, an FX and scenery are held alike, under one agreement. *Keep it in this cue* lands it as your own value and goes back
+  to All; *Change the Look* sends it, and the Look is not asked about again until it is next focused;
+  *Cancel* forgets it. With no cue included there is no *Keep it in this cue*. A Look no other cue uses is
+  saved unasked, and counted at each save, since a cue can start using it. Leaving with the question open
+  changes nothing and says so. An edit made meanwhile goes in its turn, to its own Look, and a palette
+  pressed behind a value waits for it: kept in the cue, both land on the programmer. A scenery *release* has
+  no own value to be, so it offers no *Keep it in this cue*. The Look's own sheet (`LookDetailSheet`) asks the
+  same of its scenery, once while it is open, counting every cue. **Record into a Look and Update into an included one** draw the same counts
+  in `RecordLookSheet` and `UpdateDialog`.
 - **`null` scope is not Output.** `/fixtures` and `/groups` mount the same table with no scope above
   them and must behave exactly as before — live values, editable cells, no em-dashes. Only an
   *explicit* Output scope is read-only. Pinned in `FixturesTable.test.tsx`.

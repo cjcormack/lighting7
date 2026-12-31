@@ -41,6 +41,8 @@ const store = {
 }
 const programmerSetScenery = vi.fn()
 const programmerClearScenery = vi.fn()
+/** The focused Look's question, where a test puts one up. */
+const focusedLook = { current: null as null | { lookId: number; holdScenery: (...a: unknown[]) => Promise<string> | null } }
 const setLookScenery = vi.fn((_: unknown): { unwrap: () => Promise<unknown> } => ({ unwrap: () => Promise.resolve([]) }))
 
 vi.mock('@/store/stageElements', () => ({ useStageElementListQuery: () => ({ data: ELEMENTS }) }))
@@ -65,6 +67,7 @@ vi.mock('@/store/looks', () => ({
     return { currentData: details.get(scenery) }
   },
 }))
+vi.mock('./LookRowStore', () => ({ useLookRowStore: () => focusedLook.current }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => store.blind }))
 vi.mock('./ProgrammerScope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ProgrammerScope')>()),
@@ -128,6 +131,7 @@ afterEach(() => {
   store.lookScenery = []
   store.lookSceneryById = {}
   store.lookLoaded = true
+  focusedLook.current = null
   details.clear()
   setLookScenery.mockImplementation(() => ({ unwrap: () => Promise.resolve([]) }))
 })
@@ -360,6 +364,61 @@ describe('a focused Look’s whole-list writes', () => {
     await flush()
     // Not the sofa back: the desk holds what the first save sent.
     expect(held()).toEqual([])
+  })
+})
+
+describe('a focused Look other cues use', () => {
+  const SOFA = { elementUuid: 'sofa', state: { visible: false } }
+  const WALL = { elementUuid: 'wall', state: { visible: false } }
+  let answer: (word: string) => void = () => {}
+  const holdScenery = vi.fn((..._: unknown[]): Promise<string> | null => new Promise((resolve) => (answer = resolve)))
+  const scope = () => {
+    store.scope = { kind: 'layer', layerId: 7 }
+    store.layers = [{ layerId: 7, source: { kind: 'LOOK', id: 3, uuid: 'u3', name: 'Warm Wash' } }]
+    focusedLook.current = { lookId: 3, holdScenery }
+    return renderHook(() => useSceneryScope(6)).result
+  }
+  const say = (word: string) => act(async () => answer(word))
+
+  it('draws the edit and sends nothing until it is agreed', async () => {
+    const result = scope()
+    act(() => result.current.write('sofa', SOFA.state))
+    expect(holdScenery).toHaveBeenCalledWith([SOFA], true)
+    expect(result.current.held.get('sofa')).toEqual(SOFA.state)
+    expect(setLookScenery).not.toHaveBeenCalled()
+    await say('change')
+    expect(setLookScenery).toHaveBeenCalledWith({ projectId: 6, lookId: 3, scenery: [SOFA] })
+    expect(programmerSetScenery).not.toHaveBeenCalled()
+  })
+
+  it('sends an edit made while the question was being counted in its turn', async () => {
+    const result = scope()
+    act(() => result.current.write('sofa', SOFA.state))
+    act(() => result.current.write('wall', WALL.state))
+    expect(holdScenery).toHaveBeenCalledTimes(1)
+    holdScenery.mockReturnValueOnce(null)
+    await say('change')
+    expect(setLookScenery.mock.calls.map(([a]) => (a as { scenery: unknown }).scenery)).toEqual([[SOFA], [SOFA, WALL]])
+  })
+
+  it('kept in the cue, lands on the programmer and leaves the Look as it was', async () => {
+    const result = scope()
+    act(() => result.current.write('sofa', SOFA.state))
+    await say('keep')
+    expect(programmerSetScenery.mock.calls).toEqual([['sofa', SOFA.state, 0]])
+    expect(setLookScenery).not.toHaveBeenCalled()
+    expect(result.current.held.size).toBe(0)
+  })
+
+  it('cancelled, is forgotten; a release cannot be kept in the cue', async () => {
+    store.lookScenery = [SOFA as unknown as SceneryChange]
+    const result = scope()
+    act(() => result.current.release('sofa'))
+    expect(holdScenery).toHaveBeenCalledWith([], false)
+    await say('cancel')
+    expect(result.current.held.has('sofa')).toBe(true)
+    expect(setLookScenery).not.toHaveBeenCalled()
+    expect(programmerSetScenery).not.toHaveBeenCalled()
   })
 })
 

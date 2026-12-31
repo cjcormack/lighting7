@@ -28,7 +28,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-FE-HEALTH-BADGE`](#fu-fe-health-badge) | Trigger | FE | a 2nd surface renders `AssignmentHealth` |
 | [`FU-FE-REVISION-REFETCH-DEDUP`](#fu-fe-revision-refetch-dedup) | Trigger | FE | a 4th broadcast needs revision-gated refetch coalescing |
 | [`FU-FE-REVISION-NAME-CLASH`](#fu-fe-revision-name-clash) | Ready | FE | — |
-| [`FU-FE-SHARED-LOOK-EDIT-GUARD`](#fu-fe-shared-look-edit-guard) | Ready | FE | — |
 | [`FU-FE-FAN-NAMES`](#fu-fe-fan-names) | Ready | FE | — |
 | [`FU-MIDI-RING-STYLE-MIXED`](#fu-midi-ring-style-mixed) | Trigger | MIDI | a second profile declares a `FAN` or `PAN` encoder ring |
 | [`FU-OSC-LEARN`](#fu-osc-learn) | Trigger | OSC | a sender whose addresses can't be set (TouchOSC or similar) is in use |
@@ -2536,30 +2535,6 @@ five summary lines, not two — and the two wall-clock windows are the jittery o
 `docs/testing-engineering.md` §"Recorded baselines"; note `[beat]` already reads ~45% faster than
 the 2026-04-22 capture on unchanged code, which is itself the argument for the variance study.
 
-### `FU-FE-SHARED-LOOK-EDIT-GUARD`
-
-**The shared-Look edit guard was never implemented** · Ready · Noticed during desk-simplification
-session 2b, 2026-08-23
-
-Session 2's §"Rules that must hold" says: *"Editing a shared Look edits it everywhere, and this must
-be said at the moment of the first edit, not in a tooltip. **Duplicate for this cue** is the primary
-action, not 'change all 9 layers': retuning one cue is the common intent, and the other reading is
-the one an operator cannot undo across nine cues."*
-
-Nothing implements it. `grep` for the affordance or for a usage count finds no call site, and no
-sheet or dialog offers the choice — a layer-scope edit goes straight to `PUT /looks/{id}` and
-republishes every cue layering that Look, silently.
-
-This is **2a's rule, not 2b's** (it does not mention the lock, so it fell on the near side of the
-split), which is presumably how it was missed: 2a shipped the live-write path that makes it
-necessary. Recorded rather than absorbed because 2b was already the larger half.
-
-**Needs first**: a usage count at the point of edit. §6 of the plan already flags that — *"if that is
-not already cheap to ask for, log it rather than fetching a Look's full detail per keystroke"*.
-
-**Taken by** session 2 of [`looks-in-cues-plan.md`](looks-in-cues-plan.md), with *Keep it in this cue* as the
-first choice in place of *Duplicate for this cue*. The count is already on the Look's answer (`usedByCueIds`).
-
 ### `FU-FE-CUEGRID-PER-CELL-LAYER`
 
 **A cue row fed by two layers shows no layer at all** · Trigger · desk-simplification session 2a,
@@ -3509,6 +3484,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-FE-SHARED-LOOK-EDIT-GUARD` — the first edit to a focused Look that other cues use is held with its counts, and can
+  be kept in the cue instead (looks-in-cues plan session 2).
 - `FU-TIMELINE-INLINE-TIMING` — the Timeline draws the Table's own Cue #, Name, Fade and Follow cells, edited in place
   (`useCueFieldColumns`), found landed in cue-transitions plan session 4.
 - `FU-CUE-RESTART-STALE-TICK` — a fade's tick reads its cues and writes their weights in one step, so a cue taken back on

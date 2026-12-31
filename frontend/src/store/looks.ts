@@ -1,7 +1,8 @@
-import { restApi } from './restApi'
+import { changeHeaders, restApi } from './restApi'
 import { recordReads } from './landingReads'
 import { store } from './index'
 import type { AttributeFamily } from '@/lib/attributeFamily'
+import type { SceneryWriteItem } from '@/api/sceneryApi'
 import type {
   ApplyLookRequest,
   ApplyLookResponse,
@@ -10,10 +11,13 @@ import type {
   HardenRequest,
   HardenResponse,
   LookDetails,
+  LookImpact,
   LookPressRequest,
   LookPressResponse,
   LookInput,
   LookSummary,
+  PutIntoLookRequest,
+  PutIntoLookResponse,
   ToggleLookRequest,
   ToggleLookResponse,
 } from '../api/looksApi'
@@ -91,6 +95,66 @@ export const looksApi = restApi.injectEndpoints({
               'Cue' as const,
               'CueList' as const,
             ],
+    }),
+
+    /** What saving these contents would do to the other cues using the Look. It writes nothing. */
+    lookImpact: build.mutation<LookImpact, { projectId: number; lookId: number; exceptCueId?: number } & LookInput>({
+      query: ({ projectId, lookId, exceptCueId, ...body }) => ({
+        url: `projects/${projectId}/looks/${lookId}/impact${exceptQuery(exceptCueId)}`,
+        method: 'POST',
+        body,
+      }),
+    }),
+
+    /** [lookImpact] for a palette press into the Look. */
+    pressLookImpact: build.mutation<LookImpact, { projectId: number; lookId: number; exceptCueId?: number } & LookPressRequest>({
+      query: ({ projectId, lookId, exceptCueId, ...body }) => ({
+        url: `projects/${projectId}/looks/${lookId}/press/impact${exceptQuery(exceptCueId)}`,
+        method: 'POST',
+        body,
+      }),
+    }),
+
+    /** [lookImpact] for the Look's whole scenery list. */
+    lookSceneryImpact: build.mutation<LookImpact, { projectId: number; lookId: number; exceptCueId?: number; scenery: readonly SceneryWriteItem[] }>({
+      query: ({ projectId, lookId, exceptCueId, scenery }) => ({
+        url: `projects/${projectId}/looks/${lookId}/scenery/impact${exceptQuery(exceptCueId)}`,
+        method: 'POST',
+        body: { scenery },
+      }),
+    }),
+
+    /** [lookImpact] for running FX moved into the Look. */
+    absorbLookFxImpact: build.mutation<LookImpact, { projectId: number; lookId: number; exceptCueId?: number; fxIds: number[] }>({
+      query: ({ projectId, lookId, exceptCueId, fxIds }) => ({
+        url: `projects/${projectId}/looks/${lookId}/absorb-fx/impact${exceptQuery(exceptCueId)}`,
+        method: 'POST',
+        body: { fxIds },
+      }),
+    }),
+
+    /**
+     * *Put into the Look* for a stored cue: without a token the plan, with one the write — the Looks and
+     * the cue's own rows together, one entry in the history.
+     */
+    putCueIntoLook: build.mutation<PutIntoLookResponse, { projectId: number; cueId: number; changeId?: string } & PutIntoLookRequest>({
+      query: ({ projectId, cueId, changeId, ...body }) => ({
+        url: `projects/${projectId}/cues/${cueId}/put-into-look`,
+        method: 'POST',
+        body,
+        headers: changeHeaders(changeId),
+      }),
+      invalidatesTags: (result) => putTags(result),
+    }),
+
+    /** [putCueIntoLook] for the programmer's own values. */
+    putProgrammerIntoLook: build.mutation<PutIntoLookResponse, { projectId: number } & PutIntoLookRequest>({
+      query: ({ projectId, ...body }) => ({
+        url: 'programmer/put-into-look',
+        method: 'POST',
+        body: { ...body, projectId: String(projectId) },
+      }),
+      invalidatesTags: (result) => putTags(result),
     }),
 
     deleteLook: build.mutation<void, { projectId: number; lookId: number; force?: boolean }>({
@@ -215,6 +279,22 @@ export const looksApi = restApi.injectEndpoints({
   overrideExisting: false,
 })
 
+function exceptQuery(cueId: number | undefined): string {
+  return cueId == null ? '' : `?exceptCueId=${cueId}`
+}
+
+function putTags(result: PutIntoLookResponse | null | undefined) {
+  return result?.applied !== true
+    ? []
+    : [
+        ...result.looks.map(({ lookId }) => ({ type: 'Look' as const, id: lookId })),
+        'LookList' as const,
+        'Cue' as const,
+        'CueDetail' as const,
+        'CueList' as const,
+      ]
+}
+
 export const {
   useLookListQuery,
   useLookQuery,
@@ -226,6 +306,12 @@ export const {
   useApplyLookMutation,
   usePressLookMutation,
   useHardenLookMutation,
+  useLookImpactMutation,
+  usePressLookImpactMutation,
+  useLookSceneryImpactMutation,
+  useAbsorbLookFxImpactMutation,
+  usePutCueIntoLookMutation,
+  usePutProgrammerIntoLookMutation,
 } = looksApi
 
 /** A Look by id as the project's list was last read, asking nothing of the desk: undefined where no view has read it. */
