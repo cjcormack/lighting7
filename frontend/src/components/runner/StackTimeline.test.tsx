@@ -550,6 +550,17 @@ describe('StackTimeline — the editor pane toggle', () => {
     expect(pane()).toHaveAttribute('data-cue-pane', '103')
   })
 
+  it('a press on a Fade picture opens the cue at its Transition, until the pane moves on', () => {
+    cuePaneOpenStore.set(false)
+    const [first, ...rest] = STACK.cues
+    const stack = { ...STACK, cues: [{ ...first, transitionDurationMs: 7000, transitionSpans: [{ kind: 'UP', startMs: 0, endMs: 7000 }] } as CueStack['cues'][number], ...rest] }
+    render(<StackTimeline stack={stack} projectId={1} activeEntryId={null} locked />)
+    fireEvent.click(document.querySelector('[data-fade-picture="101"]')!)
+    expect(pane()?.querySelector('[data-cue-editor="1"]')?.getAttribute('data-tab')).toBe('transition')
+    fireEvent.click(cell(102, 'name').querySelector('[data-locked-field]')!)
+    expect(pane()?.querySelector('[data-cue-editor="2"]')?.getAttribute('data-tab')).toBe('')
+  })
+
   it('a Dark tap turns it on and opens the cue at its Move in dark', () => {
     cuePaneOpenStore.set(false)
     DARK_PLAN = {

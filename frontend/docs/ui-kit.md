@@ -486,7 +486,7 @@ Three surface rules, each pinned by its test:
   is this window's, `cueSheet.paneHeight`, null until dragged and drawn then at half
   the column; the ceiling leaves the sheet its header and three rows (`SHEET_KEEP_PX`), clamped on
   read. ↑ / ↓ on the grip step between the floor, half and the ceiling, and a double press restores
-  the default. The ceiling is measured from the column (less its other children), never from the
+  the default. The button at the grip's right gives the pane that ceiling, and a second press the height it had, kept in the window beside the height. The ceiling is measured from the column (less its other children), never from the
   pane, whose content can be taller than the room. The height is written onto the pane
   imperatively per move and committed on release, so a drag re-renders the grip and not the sheet,
   and the edited row is scrolled into view by the least move as the pane opens, resizes or takes another cue — never for a blank state. **The

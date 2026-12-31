@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-TRANSITION-TAB`](#fu-manual-transition-tab) | the Transition tab of a real cue shows what the eye sees on its GO | [Cue transitions](cue-transitions-plan.md) S4, 2026-12-30 |
 | [`FU-MANUAL-LANES`](#fu-manual-lanes) | a cue whose front light goes out in 2 s while the back light comes up over 6 s does that on the rig, and its progress bar lasts 6 s | [Cue transitions](cue-transitions-plan.md) S3, 2026-12-30 |
 | [`FU-MANUAL-GO-DURING-FADE`](#fu-manual-go-during-fade) | GO twice quickly through two 5 s fades: no light, colour or head jumps, a chase shrinks from where it stood, and BACK half way goes back from there | [Cue transitions](cue-transitions-plan.md) S2, 2026-12-30 |
 | [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](completed/go-latency-plan.md) S5, 2026-12-29 |
@@ -203,6 +204,22 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-TRANSITION-TAB`
+
+**What it proves**: the tab draws the GO the rig plays.
+
+**Why it is here**: the tests compare the tab's read with the plan a GO compiles; only the rig shows both at once.
+
+**Test**, with a cue of the show that changes levels, colour and position, its lanes set as in `FU-MANUAL-LANES`:
+
+1. Open its *Transition* tab in the cue pane, full height, with the cue above it live.
+2. **GO.** The playhead crosses with the light: each lane starts, ends and reads what its heads do, and it stops at the length
+   the Fade cell says.
+
+5 minutes.
 
 ---
 

@@ -35,6 +35,7 @@ import { CueValuesGrid } from './CueValuesGrid'
 import { CueValuesViewProvider } from './CueValuesView'
 import { CueLooksTab } from './CueLooksTab'
 import { CueFxTab } from './CueFxTab'
+import { CueTransitionTab } from './CueTransitionTab'
 import { SHOW_ON_STAGE_OFF_RIG, ShowOnStageButton } from './ShowOnStageButton'
 
 /** What mounts the editor: the open card, the cue sheet's bottom pane, or a sheet over a view. */
@@ -60,7 +61,7 @@ const TAB_TRIGGER_CLASS = cn(
 
 /**
  * One cue's editor (show-cue-editing plan D1, §4.1): a 40px header and the tabs *Values · Looks · FX
- * · Scenery · Events · Cue*. **Two hosts mount it** — the open card in the cards view and the cue
+ * · Transition · Scenery · Events · Cue*. **Two hosts mount it** — the open card in the cards view and the cue
  * sheet's bottom pane — and a third, a right-hand sheet, is how the fixture sheet's *on Q12* and the
  * Stage view's *Moves with* open a cue in place (`stage/OwnerEditor`, D15).
  *
@@ -75,7 +76,7 @@ const TAB_TRIGGER_CLASS = cn(
  *   its layers** (`CueLooksTab`, `LookStack` over the cue) and **FX its own effects**
  *   (`CueFxTab`), each a whole-list write of the cue. The Values selection is the editor's
  *   (`CueValuesView`), so the Looks and FX tabs' adds and *Targets* act on it and a tab switch keeps
- *   it. Scenery, Events and Cue edit the cue's scenery, its events, and its notes, hooks and busk
+ *   it. **Transition reads** what a GO to it does and when (`CueTransitionTab`). Scenery, Events and Cue edit the cue's scenery, its events, and its notes, hooks and busk
  *   pads.
  * - **Locked, it writes nothing** (§4.6): the header's fields and the Values, Looks and FX tables are
  *   inert, and Scenery, Events and Cue draw their read-outs. So does a cue the desk will not edit (`canEdit`
@@ -170,6 +171,7 @@ export function CueEditor({
               <EditorTab value="values" label="Values" count={cooked?.rows.length} />
               <EditorTab value="looks" label="Looks" count={cue.layers.length} />
               <EditorTab value="fx" label="FX" count={cue.adHocFx.length} />
+              <EditorTab value="transition" label="Transition" count={cue.transition?.length || undefined} />
               <EditorTab value="scenery" label="Scenery" count={cue.scenery?.length ?? 0} />
               <EditorTab value="events" label="Events" count={cue.events?.length ?? 0} />
               <EditorTab value="cue" label="Cue" />
@@ -198,6 +200,9 @@ export function CueEditor({
                   region={regionRef}
                   onRequestUnlock={locked ? onRequestUnlock : undefined}
                 />
+              </TabsContent>
+              <TabsContent value="transition" className="p-3">
+                {cue.cueType !== 'MARKER' && <CueTransitionTab cue={cue} projectId={projectId} />}
               </TabsContent>
               <TabsContent value="scenery" className="p-3" title={pausedReason ?? undefined}>
                 <SceneryTab cue={cue} projectId={projectId} locked={readOnly} paused={pausedReason != null} idBase={idBase} />

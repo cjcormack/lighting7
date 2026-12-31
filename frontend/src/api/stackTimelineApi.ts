@@ -233,6 +233,8 @@ export interface TimelineEditResponse {
 export interface StackCues {
   /** The stack list's rows of the cues. */
   rows: CueStackCueEntry[]
+  /** Those of other cues whose transition starts from one of them; absent from an older desk. */
+  rowsBelow?: CueStackCueEntry[]
   entries: TimelineEntry[]
   /** Their rig cells. */
   rigEntries: TimelineRigEntry[]

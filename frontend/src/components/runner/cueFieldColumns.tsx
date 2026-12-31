@@ -6,6 +6,7 @@ import type { CuePlace } from '@/lib/cuePlaces'
 import { formatFadeDuration, parseFadeDuration, parseFollowDelay } from '@/lib/cueUtils'
 import { formatMs } from '@/lib/formatMs'
 import { AUTO_CUE_NUMBER_CLASS, canonicalCueNumber, cueNumberColumnChars } from '@/lib/cueNumber'
+import { fadeWords } from '@/lib/transition/transition'
 import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 import { EditedSinceGoChip } from '@/components/cues/EditedSinceGo'
 import { TruncateStart } from '@/components/TruncateStart'
@@ -16,6 +17,7 @@ import type { CueRowPatch, ShowEdit } from '@/lib/showEdits/showEdits'
 import { sendShowEdit, sendShowEdits } from './sendShowEdit'
 import { renumberStartOf, useRenumberCues } from './RenumberCuesButton'
 import { CueNumberCell, isRenumberCommit } from './CueNumberCell'
+import { FadePicture } from './FadePicture'
 import { SharedCueChip } from './SharedCueChip'
 
 /** A row of a stack's sheet: one entry, a cue or a marker drawn as a divider. */
@@ -46,6 +48,9 @@ function cueOf(row: CueEntrySheetRow): CueStackCueRow {
   if (!isCueRow(row.entry)) throw new Error(`marker row ${row.id} reached a cue column`)
   return row.entry
 }
+
+/** Whether the cue's transition lanes give it times of its own to draw. */
+const hasLanes = (cue: CueStackCueRow): boolean => (cue.transitionSpans?.length ?? 0) > 0
 
 /**
  * The Cue # column for a widest number of `chars` characters (the `Q` included): the mono number
@@ -85,6 +90,9 @@ export function fieldsDrawn(written: (entry: CueStackCueEntry) => boolean, body:
  * number goes; several are one renumber of those cues in stack order. Each column declares its own
  * `kind`, so a value typed over a marquee reaches only the columns of its origin's kind.
  *
+ * A cue whose transition lanes give it a time of its own says it beside the fade, with a small picture
+ * of its lanes; [onOpenTransition] is the press on that.
+ *
  * `dialog` is the number placement's ask, for the host to mount. The live, next and shared marks
  * are the row's own ([cueRowState]), so a GO rebuilds no column and redraws only the rows it moves
  * between.
@@ -93,10 +101,13 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
   stack,
   projectId,
   nameWidth,
+  onOpenTransition,
 }: {
   stack: CueStack
   projectId: number
   nameWidth: string
+  /** A stable callback: the columns are rebuilt with it. */
+  onOpenTransition: (row: Row) => void
 }): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: CuePatch<Row>; dialog: ReactNode } {
   const timed = useEditDrawn('cue_fields', stack.cues)
   /** One gesture over [rows]; [typed] was typed before any pause, which does not refuse it. */
@@ -146,6 +157,8 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
     () => cueSheetNumberColumnWidth(cueNumberColumnChars(stack.cues.filter(isCueRow).map((c) => c.cueNumber))),
     [stack.cues],
   )
+
+  const anyLanes = stack.cues.some((c) => isCueRow(c) && hasLanes(c))
 
   const columns = useMemo<Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>>(
     () => ({
@@ -240,24 +253,30 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
         key: 'fade',
         label: 'Fade',
         kind: 'fade',
-        width: '88px',
+        width: anyLanes ? '232px' : '88px',
         value: (row) => formatFadeDuration(cueOf(row).fadeDurationMs),
-        cell: (row, props) => (
-          <TextCell
-            {...(props as ComponentProps<typeof TextCell>)}
-            mono
-            allowEmpty
-            placeholder="2s"
-            face={
-              <span className="mx-1.5 font-mono text-xs font-medium tabular-nums">
-                {formatFadeDuration(cueOf(row).fadeDurationMs) || 'SNAP'}
-              </span>
-            }
-            validate={(draft) =>
-              parseFadeDuration(draft) === undefined ? 'A fade is seconds, or a number with ms, s or m — or SNAP' : null
-            }
-          />
-        ),
+        cell: (row, props) => {
+          const cue = cueOf(row)
+          return (
+            <>
+              <TextCell
+                {...(props as ComponentProps<typeof TextCell>)}
+                mono
+                allowEmpty
+                placeholder="2s"
+                face={
+                  <span className={cn('ml-1.5 min-w-0 truncate font-mono text-xs font-medium tabular-nums', hasLanes(cue) ? 'mr-16' : 'mr-1.5')}>
+                    {fadeWords(cue.fadeDurationMs, hasLanes(cue) ? cue.transitionDurationMs : null)}
+                  </span>
+                }
+                validate={(draft) =>
+                  parseFadeDuration(draft) === undefined ? 'A fade is seconds, or a number with ms, s or m — or SNAP' : null
+                }
+              />
+              {hasLanes(cue) && <FadePicture cue={cue} onOpen={() => onOpenTransition(row)} />}
+            </>
+          )
+        },
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const parsed = parseFadeDuration(value)
@@ -334,7 +353,7 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
         },
       },
     }),
-    [nameWidth, numberColumnWidth, patch, patchEntries, projectId, renumber, sendNumber, writeNumber],
+    [anyLanes, nameWidth, numberColumnWidth, onOpenTransition, patch, patchEntries, projectId, renumber, sendNumber, writeNumber],
   )
   return { columns, patch, dialog }
 }

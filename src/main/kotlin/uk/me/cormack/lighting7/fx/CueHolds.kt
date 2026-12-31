@@ -674,7 +674,7 @@ class CueHolds internal constructor(
         val cueId = data.cueId
         val priority = cueDerivedPriority(data, ranks)
         warnDeadAssignments(state, data)
-        val (immediateAdHoc, timedAdHoc) = data.adHocFx.partition { it.delayMs == null && it.intervalMs == null }
+        val (immediateAdHoc, timedAdHoc) = data.adHocFx.partition { !it.isTimed }
         val cooked = Tracing.span("cue.compose") {
             CueComposer.cookAll(
                 fixtures = state.show.fixtures,
@@ -692,7 +692,7 @@ class CueHolds internal constructor(
         // In compose order, so which of two instances sharing a key is handed on never depends on
         // the engine's map order.
         val adoptable = adoptFrom?.let { from ->
-            fxEngine.cueFx(from).filter { it.layerFxUuid != null && it.mayContinue() }
+            fxEngine.cueFx(from).filter { it.mayBeTakenOver() }
                 .sortedWith(compareBy({ it.composeOrder }, { it.id })).toMutableList()
         } ?: mutableListOf()
         val releasing = adoptLeavingFrom.flatMapTo(mutableListOf()) { from ->
@@ -737,11 +737,7 @@ class CueHolds internal constructor(
                         return
                     }
                 }
-                val continuing = if (layer != null) {
-                    adoptable.firstOrNull { it.continues(fresh) }
-                } else {
-                    adoptable.firstOrNull { it.handsRunTo(fresh) }
-                }
+                val continuing = adoptable.firstOrNull { it.isTakenOverBy(fresh, layer) }
                 if (continuing != null) {
                     adoptable.remove(continuing)
                     val was = continuing.settingsSnapshot(master1)
@@ -885,6 +881,18 @@ class CueHolds internal constructor(
     }
 
     /**
+     * What a GO does with the effects two cues start ([cueFxInstances]), by the rule [bringOn] adopts on:
+     * each of [to] takes over the first of [from] it can, and that one runs on.
+     */
+    internal fun fxChange(from: List<FxInstance>, to: List<Pair<FxInstance, CookLayer?>>): FxChange {
+        val leaving = from.toMutableList()
+        val (shared, arriving) = to.partition { (fresh, layer) ->
+            leaving.firstOrNull { it.mayBeTakenOver() && it.isTakenOverBy(fresh, layer) }?.also(leaving::remove) != null
+        }
+        return FxChange(arriving.map { it.first }, leaving, shared.map { it.first })
+    }
+
+    /**
      * [cueId]'s own instances still fading out from its last release, taken back rather than
      * respawned and held where they stand. One the engine retired in the instant its fade
      * reached 0 is gone, and the cook spawns that effect afresh.
@@ -911,6 +919,13 @@ class CueHolds internal constructor(
      * incoming cue's effect starts running — and not an N-shot, which is an accent each GO fires.
      */
     private fun FxInstance.mayContinue(): Boolean = dynamics.let { it.isRunning && !it.bypassed && it.runs == null }
+
+    /** Whether a GO may hand this instance to the incoming cue: a stored effect's that [mayContinue]. */
+    private fun FxInstance.mayBeTakenOver(): Boolean = layerFxUuid != null && mayContinue()
+
+    /** Whether the incoming cue's [fresh] effect, from [layer] or ad-hoc with none, takes this instance over. */
+    private fun FxInstance.isTakenOverBy(fresh: FxInstance, layer: CookLayer?): Boolean =
+        if (layer != null) continues(fresh) else handsRunTo(fresh)
 
     /**
      * Whether this live instance runs the effect run [fresh] continues (stack-timeline plan D7): an
@@ -1228,6 +1243,12 @@ internal fun CueHolds.toggleLooseCue(state: State, cueId: Int, scope: CoroutineS
     } else {
         takeLooseCue(state, cueId, scope = scope)?.let { true to it.acquired.fxCount }
     }
+
+/** A GO's effects: those that grow over its fade, those that shrink over it, and those that run on as they are, by the incoming cue's. */
+internal class FxChange(val arriving: List<FxInstance>, val leaving: List<FxInstance>, val shared: List<FxInstance>)
+
+/** Whether a cue fires this effect later, on a delay or an interval, at full and never handed on by a GO. */
+internal val CueAdHocFxDto.isTimed: Boolean get() = delayMs != null || intervalMs != null
 
 /** One effect a cue runs: its stored effect's uuid, the layer it came through (none for an ad-hoc one), its target and property. */
 internal data class CueFxKey(val uuid: java.util.UUID?, val layerId: Int?, val target: FxTargetRef, val attribute: String)

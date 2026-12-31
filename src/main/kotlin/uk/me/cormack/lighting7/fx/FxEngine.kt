@@ -394,6 +394,10 @@ class FxEngine(
         }
     }
 
+    /** Whether [effect], running or not, covers [targetKey]'s [attribute]. */
+    internal fun covers(effect: FxInstance, targetKey: String, attribute: String): Boolean =
+        targetKey in resolveFxFixtureKeys(effect) && attributeAt(effect, targetKey) == attribute
+
     /** [runningFxCoverage] without the effects fading out ([FxInstance.leaving]). */
     fun stayingFxCoverage(): Set<Pair<String, String>> = coverageOf(activeFx.values.filter { !it.leaving })
 
@@ -2545,14 +2549,7 @@ class FxEngine(
         if (overlap.isEmpty()) return 0
         val toRemove = activeFx.values.filter { effect ->
             val owner = effect.cueId ?: return@filter false
-            if (owner == stompingCueId) return@filter false
-            // A key is asserted under the FX's attribute or the one it lands on there (a wheel head's
-            // colourWheel). A selection goes only where the cue asserts every item, as a group goes
-            // only where the cue asserts the group: one member asserted leaves the rest running.
-            fun asserted(key: String) = TargetAttribute(key, effect.target.attribute) in overlap ||
-                TargetAttribute(key, attributeAt(effect, key)) in overlap
-            (effect.target.targetRef as? FxTargetRef.SelectionRef)?.items?.all { asserted(it.key) }
-                ?: asserted(effect.target.targetKey)
+            owner != stompingCueId && isStomped(effect, overlap)
         }
         if (toRemove.isEmpty()) return 0
         for (effect in toRemove) activeFx.remove(effect.id)
@@ -2560,6 +2557,18 @@ class FxEngine(
         resetUncoveredAttributes(toRemove)
         emitStateUpdate()
         return toRemove.size
+    }
+
+    /**
+     * Whether a cue asserting [overlap] stomps [effect]. A key is asserted under the FX's attribute or the
+     * one it lands on there (a wheel head's colourWheel). A selection goes only where the cue asserts every
+     * item, as a group goes only where the cue asserts the group: one member asserted leaves the rest running.
+     */
+    internal fun isStomped(effect: FxInstance, overlap: Set<TargetAttribute>): Boolean {
+        fun asserted(key: String) = TargetAttribute(key, effect.target.attribute) in overlap ||
+            TargetAttribute(key, attributeAt(effect, key)) in overlap
+        return (effect.target.targetRef as? FxTargetRef.SelectionRef)?.items?.all { asserted(it.key) }
+            ?: asserted(effect.target.targetKey)
     }
 
     // ── Programmer history (undo plan §3.6) ─────────────────────────────────

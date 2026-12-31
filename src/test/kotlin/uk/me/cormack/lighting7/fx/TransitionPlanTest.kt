@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Which lane times what, and how long a GO with lanes runs ([TransitionPlan]). The cue's own fade is 3 s. */
 class TransitionPlanTest {
@@ -280,5 +281,36 @@ class TransitionPlanTest {
         assertEquals(listOf<Boolean?>(false, true, true, true), changes(SettingsAt.START))
         assertEquals(listOf<Boolean?>(false, false, false, true), changes(SettingsAt.END))
         assertEquals(listOf<Boolean?>(null, null, null, null), changes(SettingsAt.HALF))
+    }
+
+    // ─── The reading ─────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `the reading has the plan's length and slots, says which lane each came from, and reads a cue with none`() {
+        val colour = TransitionLaneDto(COLOUR, startMs = 1_000)
+        val front = TransitionLaneDto(COLOUR, group("front"), timeMs = 4_500)
+        val lanes = listOf(colour, front)
+        val reading = TransitionPlan.read(lanes, 3_000, EasingCurve.LINEAR, everything("a", "c"), rig)
+        val plan = plan(colour, front, change = everything("a", "c"))
+        assertEquals(plan.lengthMs, reading.lengthMs)
+        for (changed in reading.changed) assertEquals(plan.slotOf(changed.target, MoveInDarkPlanner.familyOf(changed.to!!)), changed.times.slot)
+        val a = reading.changed.single { it.target == "a" && it.kind == COLOUR }.times
+        assertEquals(listOf(colour, front, null), listOf(a.start, a.time, a.curve))
+        assertEquals(Slot(1_000, 4_500, EasingCurve.LINEAR), reading.times(COLOUR, group("front")).slot)
+        assertEquals(Slot(1_000, 3_000, EasingCurve.LINEAR), reading.times(COLOUR).slot)
+
+        val plain = TransitionPlan.read(emptyList(), 3_000, EasingCurve.LINEAR, everything("a"), rig)
+        assertEquals(3_000, plain.lengthMs)
+        assertEquals(4, plain.changed.size)
+    }
+
+    @Test
+    fun `stepped settings change when the slot says`() {
+        assertEquals(1_000, Slot(1_000, 2_000, EasingCurve.LINEAR, SettingsAt.START).changesMs)
+        assertEquals(2_000, Slot(1_000, 2_000, EasingCurve.LINEAR).changesMs)
+        assertEquals(3_000, Slot(1_000, 2_000, EasingCurve.STEP).changesMs)
+        assertEquals(1_000, Slot(1_000, 0, EasingCurve.LINEAR).changesMs)
+        val slow = Slot(1_000, 2_000, EasingCurve.QUAD_IN)
+        assertTrue(slow.progress(slow.changesMs) >= 0.5 && slow.progress(slow.changesMs - 1) < 0.5)
     }
 }

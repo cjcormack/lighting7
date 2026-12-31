@@ -919,7 +919,7 @@ whose lanes time nothing gets no plan, and its GO is the one weight of §"Crossf
 - **A GO, a GO BACK or a stop part way along** starts from what the stage shows, each part from where its lane had it.
 
 The stack read gives each row whose cue has lanes a `transitionDurationMs` too, worked out against the entry above it
-(`stackTransitionLengths`), and Move in dark's static plan counts a follow's dark from it. The GO's own can differ:
+(`stackTransitions`, which matches effects as the transition read does), with `transitionSpans`, `[{kind, startMs, endMs}]` for each kind that moves something, and Move in dark's static plan counts a follow's dark from it. The GO's own can differ:
 the stage may not stand where the cue above would have left it.
 
 ## Move in dark
@@ -1223,7 +1223,7 @@ from the entry's position — see [cues-engineering.md](cues-engineering.md) §P
 
 - `NewCueStack` — name, loop
 - `CueStackDetails` — full stack with ordered cues, `activeEntryId` / `activeCueId`, `standbyEntryId` / `standbyCueId`, `nextEntryId` / `nextCueId` (what GO fires), canEdit, canDelete
-- `CueStackCueEntry` — one **row** of the list: `entryId` (what reorder, standby and go-to name), `id` (the cue's; null on a marker), name (a marker's label), sortOrder (its position), layerCount, adHocFxCount, autoAdvance, autoAdvanceDelayMs, fadeDurationMs, transitionDurationMs (absent but for a cue with lanes, §"Transition lanes"), fadeCurve, cueNumber, cueNumberAuto, notes, cueType, scenery (the cue's own scenery changes, always encoded — §"Scenery")
+- `CueStackCueEntry` — one **row** of the list: `entryId` (what reorder, standby and go-to name), `id` (the cue's; null on a marker), name (a marker's label), sortOrder (its position), layerCount, adHocFxCount, autoAdvance, autoAdvanceDelayMs, fadeDurationMs, transitionDurationMs and transitionSpans (absent but for a cue with lanes, §"Transition lanes"), fadeCurve, cueNumber, cueNumberAuto, notes, cueType, scenery (the cue's own scenery changes, always encoded — §"Scenery")
 - `CueStackActivateResponse` — stackId, entryId, cueId, cueName, fxCount
 - `CueStackDeactivateResponse` — stackId, removedCount
 - `SortByNumberResponse` — updatedCues, pinnedCount, nullNumberCount
@@ -1300,6 +1300,51 @@ the transaction has already loaded.
 The layer and FX ops name a cue, not an entry. `breakRun` and `joinRun` take an optional `entryId`,
 since a cue placed twice has a cell at each place and the cells above and below them differ; the
 Timeline always sends it. An entry that is not a place of the cue is a problem.
+
+### The transition read
+
+`GET …/cue-stacks/{sid}/transition?entryId=&fromEntryId=` (`routes/cueStackTransition.kt`) is what a GO to one entry does
+and when, for the cue editor's Transition tab. With no `fromEntryId` it goes from the entry above, from the last where
+the stack loops, and from nothing for a first cue; the choice is the caller's and is not stored. 404 for an unknown stack, or an
+entry that is a marker or in another stack. It writes nothing, so it reads on any project and in either role, on the
+screens' lane (`ScreenReadLane`).
+
+Both cues are cooked alone on the running rig (`CookedCues`, the Timeline's rig read's cook) and timed by
+`TransitionPlan.read`, the resolver and compiler a GO uses, and their effects are matched by the rule a GO hands them on by
+(`CueHolds.fxChange`), so the tab and the stage agree on what the cues store. It leaves out what only the stage knows, and one thing the cues do store:
+
+- What else is on: a held cue, a busked level, a fade the GO cuts short.
+- What was done to an effect since its GO: one paused or bypassed, or that the programmer took over, does not run on, and an N-shot
+  that has run out has nothing left to fade.
+- An ad-hoc run whose settings change is read as running on, and changes at the GO. If the desk refuses that edit, one goes and one comes.
+- A row's own fade. On a cue with no fade, and no lane that gives anything time, `lengthMs` is 0 and every change lands at the GO,
+  though a row that has a fade of its own takes it on stage.
+
+- **`lengthMs`, `fadeMs`, `curve`, `followMs`**: the whole length, the cue's own fade and curve, and the entry's follow, from the GO.
+- **`kinds`**: all seven, each with its `times` and `own`, whether the cue has a lane for the whole kind. `times` carries a source
+  per field (`startFrom`, `timeFrom`, `curveFrom`, `settingsFrom`): the lane's target, a null target for the kind's lane, and no
+  source for the cue's own. `FX_IN` and `FX_OUT` list the effects that come and go over the cue's own fade, until their lanes play: `own` is still true for a stored lane, with no source on its `times`.
+  Only those count in `lengthMs`. In neither list is an effect that both cues share and the GO hands on, one that is fired on a delay or an
+  interval, one the cue stomps as it comes, or one whose target the rig lacks. A cue gone to from itself moves none.
+- **`rows`** of a kind: what changes, and every target with a lane of its own (`missing` where the rig has no such target). A group is
+  one row while its heads agree on their times and on what they go from and to, as a person reads it, so a
+  palette that puts each head in its own place is still one row. Where more than half agree the others are listed under it in `rows`;
+  where they do not, it reads *Mixed* or a range with every head under it. The groups tried are those the lanes name, then those the
+  cues' rows name, then any whole group that agrees. A cell is a row only where a lane times it apart from its fixture, and is under
+  the fixture's row where that has a lane of its own. `heads` and `of` count fixtures. A group's `times` are those its heads take,
+  which another group's lane can fill.
+- **`changes`** of a row, one per attribute: `from`, `to` (null where that cue does not set it) and `how`: `FADE` over the lane; `STEP`, `AT_GO` or
+  `AT_END` at `atMs`; `IN_PLACE`, set in the dark already (after a chosen *from*, only what Move in dark would set after that cue).
+  What Move in dark moves on a head that is dark in *from*, lit by this cue and not in place is `AT_GO`, since the desk's catch-up lands it as the GO
+  comes (`MoveInDarkPlanner.catchUpRows`): after a chosen *from*, or a follow from the entry above too quick for the move.
+  A head the cue keeps live, or a cue set *Off*, moves over its lane.
+  A strobe is read off `StrobeStep`: a `STEP` at the lane's start or end where one side is lit, half way where both or neither
+  are, whatever `settingsAt` says, and a `FADE` between two speeds of one band. A colour's `paths` are 17 samples each, evenly over the fade's *progress*
+  and not its time, so the reader applies the curve; at most four, for heads that go different ways.
+- **`scenery`** moves on its own time, and **`dark`** is the heads that move in the dark after this GO for a later cue.
+
+Off the current project it answers `rigLoaded: false`: the stored lanes as rows with their times, nothing they move, and no `lengthMs` where the
+cue has lanes.
 
 ### Rig columns
 

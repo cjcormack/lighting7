@@ -69,6 +69,17 @@
   --tag-brown: #92400e;
   --tag-white: #71717a;
   --tag-grey: #3f3f46;
+
+  /* A cue transition's lanes, its follow line and its playhead (`lib/transition`). */
+  --transition-up: #5b5b68;
+  --transition-down: #8a8a98;
+  --transition-colour: #b8527f;
+  --transition-position: #2f6fd6;
+  --transition-beam: #1f8f73;
+  --transition-fx: #7c46d8;
+  --transition-scenery: #a16c14;
+  --transition-follow: #2563eb;
+  --transition-playhead: #b4690e;
 }
 
 .dark {
@@ -126,6 +137,16 @@
   --tag-brown: #c08457;
   --tag-white: #e4e4e7;
   --tag-grey: #8b8b94;
+
+  --transition-up: #d9d9e2;
+  --transition-down: #9a9aa8;
+  --transition-colour: #d98fb0;
+  --transition-position: #6aa8ff;
+  --transition-beam: #7fd1b9;
+  --transition-fx: #b98cff;
+  --transition-scenery: #e0b878;
+  --transition-follow: #4f8df7;
+  --transition-playhead: #f2b347;
 }
 
 @theme inline {

@@ -1,0 +1,106 @@
+import type { EasingCurve } from '@/lib/easing'
+import type { CueTarget, TransitionKind } from './cuesApi'
+import type { SceneryState } from './sceneryApi'
+
+/** `GET …/cue-stacks/{sid}/transition`: what a GO to one entry does and when, in ms after the GO. */
+export interface CueTransition {
+  stackId: number
+  entryId: number
+  cueId: number
+  /** The entry it goes from; null from nothing. */
+  fromEntryId?: number | null
+  /** False off the running project: the stored lanes, and nothing they move. */
+  rigLoaded: boolean
+  /** The cue's own fade and curve. */
+  fadeMs: number
+  curve: EasingCurve
+  /** When the last lane that moves something ends; null where only the running rig could say. */
+  lengthMs?: number | null
+  followMs?: number | null
+  /** Every kind, in order. */
+  kinds: TransitionKindRead[]
+  scenery: TransitionSceneryMove[]
+  /** Heads that move in the dark after this GO, for a later cue. */
+  dark: TransitionDarkMove[]
+  revision?: number
+}
+
+export interface TransitionKindRead {
+  kind: TransitionKind
+  /** The cue has a lane for the whole kind. */
+  own: boolean
+  times: TransitionTimes
+  rows?: TransitionRow[]
+  /** On FX in and FX out, the effects that come or go. */
+  fx?: { name: string; on: string }[]
+}
+
+/** A lane a field came from: its target's, or the whole kind's with none. */
+export interface TransitionSource {
+  target?: CueTarget | null
+}
+
+/** When a lane runs, and which lane each field came from; no source is the cue's own. */
+export interface TransitionTimes {
+  startMs: number
+  timeMs: number
+  curve: EasingCurve
+  settingsAt: 'START' | 'HALF' | 'END'
+  startFrom?: TransitionSource | null
+  timeFrom?: TransitionSource | null
+  curveFrom?: TransitionSource | null
+  settingsFrom?: TransitionSource | null
+}
+
+export interface TransitionRow {
+  target: CueTarget
+  name: string
+  /** The rig has no such target. */
+  missing?: boolean
+  /** The cue has a lane for exactly this. */
+  own?: boolean
+  times: TransitionTimes
+  /** On a group, how many of its fixtures change, of how many it has. */
+  heads?: number | null
+  of?: number | null
+  changes?: TransitionChange[]
+  /** On a group, the heads that do otherwise; on a fixture with a lane of its own, its cells timed apart from it. */
+  rows?: TransitionRow[]
+}
+
+export interface TransitionChange {
+  attribute: string
+  name: string
+  /** Over the lane; at once at `atMs`; or already there, set in the dark. */
+  how: 'FADE' | 'STEP' | 'AT_GO' | 'AT_END' | 'IN_PLACE'
+  atMs?: number | null
+  from?: TransitionValue | null
+  to?: TransitionValue | null
+  /** Each colour's way across, evenly spaced over the fade's progress. */
+  paths?: string[][]
+}
+
+export interface TransitionValue {
+  text: string
+  /** 0 to 255, and the highest head's where they differ. */
+  level?: number | null
+  levelMax?: number | null
+  colour?: string | null
+}
+
+export interface TransitionSceneryMove {
+  elementUuid: string
+  name: string
+  from: SceneryState
+  to: SceneryState
+  timeMs: number
+}
+
+export interface TransitionDarkMove {
+  heads: string[]
+  families: string[]
+  startMs: number
+  timeMs: number
+  forEntryId: number
+  forLabel: string
+}

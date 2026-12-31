@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
+import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TransitionKind
 import uk.me.cormack.lighting7.models.TransitionLaneDto
@@ -45,6 +46,21 @@ internal class TransitionPlan private constructor(
             SettingsAt.START -> elapsedMs >= startMs
             SettingsAt.HALF -> null
             SettingsAt.END -> elapsedMs >= endMs
+        }
+
+        /** How long after the GO stepped settings change. */
+        val changesMs: Long get() = when (settingsAt) {
+            SettingsAt.START -> startMs
+            SettingsAt.END -> endMs
+            SettingsAt.HALF -> {
+                var before = startMs
+                var after = endMs
+                while (before < after) {
+                    val middle = (before + after) / 2
+                    if (progress(middle) >= 0.5) after = middle else before = middle + 1
+                }
+                after
+            }
         }
     }
 
@@ -115,6 +131,26 @@ internal class TransitionPlan private constructor(
         val releasesFx: Boolean = false,
     )
 
+    /** A kind's times for one target, and the lane each came from: null for the cue's own. */
+    class Times(val slot: Slot, val start: TransitionLaneDto?, val time: TransitionLaneDto?, val curve: TransitionLaneDto?, val settings: TransitionLaneDto?)
+
+    /** One attribute a GO changes on [target], by the lane of [kind]. [moves] is false where it lands at once or stands until the end. */
+    class Changed(
+        val target: String,
+        val attribute: String,
+        val from: Assignment?,
+        val to: Assignment?,
+        val kind: TransitionKind,
+        val times: Times,
+        val moves: Boolean,
+    )
+
+    /** What a GO does, attribute by attribute, as the plan times it. */
+    class Reading(val lengthMs: Long, val changed: List<Changed>, private val resolver: Resolver) {
+        /** The times a lane of [kind] has for [target], or with none for everything no closer lane names. */
+        fun times(kind: TransitionKind, target: CueTargetDto? = null): Times = resolver.lane(target, kind)
+    }
+
     companion object {
         private val FX_KINDS = setOf(TransitionKind.FX_IN, TransitionKind.FX_OUT)
 
@@ -130,28 +166,54 @@ internal class TransitionPlan private constructor(
         /** The plan of [lanes] over a cue's own [fadeMs] and [curve] for [change], null where no lane [plays]. */
         fun compile(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig): TransitionPlan? =
             if (plays(lanes)) Compiler(Resolver(lanes, fadeMs, curve, rig), fadeMs, change).plan() else null
+
+        /** The same plan read out, whether or not a lane [plays]: without one everything takes the cue's own time. */
+        fun read(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig): Reading {
+            val resolver = Resolver(lanes, fadeMs, curve, rig)
+            val compiler = Compiler(resolver, fadeMs, change)
+            return Reading(if (plays(lanes)) compiler.plan().lengthMs else fadeMs, compiler.changed(), resolver)
+        }
     }
 
     /** Finds each key's times among the lanes. */
-    private class Resolver(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, private val rig: Rig) {
+    internal class Resolver(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, private val rig: Rig) {
         private val byKind = lanes.groupBy { it.kind }
         private val members = lanes.mapNotNull { it.target }.filter { it.type == "group" }.map { it.key }.distinct().associateWith(rig::membersOf)
         private val cue = Slot(0, fadeMs, curve)
-        private val found = HashMap<Pair<String?, TransitionKind>, Slot>()
+        private val found = HashMap<Pair<String?, TransitionKind>, Times>()
 
-        /** [kind]'s times for [target], or for everything no closer lane names. */
-        fun slot(target: String?, kind: TransitionKind): Slot = found.getOrPut(target to kind) {
+        fun slot(target: String?, kind: TransitionKind): Slot = times(target, kind).slot
+
+        /** [kind]'s times for the head [target], or for everything no closer lane names. */
+        fun times(target: String?, kind: TransitionKind): Times = found.getOrPut(target to kind) {
             val lanes = byKind[kind].orEmpty()
             val closest = if (target == null) emptyList() else {
                 val keys = listOfNotNull(target, rig.parentOf(target))
                 keys.mapNotNull { key -> lanes.firstOrNull { it.target?.type == "fixture" && it.target.key == key } } +
                     lanes.filter { lane -> lane.target?.type == "group" && keys.any { it in members.getValue(lane.target.key) } }.asReversed()
             } + lanes.filter { it.target == null }
-            Slot(
-                startMs = closest.firstNotNullOfOrNull { it.startMs } ?: cue.startMs,
-                timeMs = closest.firstNotNullOfOrNull { it.timeMs } ?: cue.timeMs,
-                curve = closest.firstNotNullOfOrNull { it.curve } ?: cue.curve,
-                settingsAt = closest.firstNotNullOfOrNull { it.settingsAt } ?: cue.settingsAt,
+            timesOf(closest)
+        }
+
+        /** [kind]'s times for [target] as a lane names it: a group has its own lane's and its kind's. */
+        fun lane(target: CueTargetDto?, kind: TransitionKind): Times =
+            if (target?.type != "group") times(target?.key, kind)
+            else timesOf(byKind[kind].orEmpty().let { lanes -> lanes.filter { it.target == target } + lanes.filter { it.target == null } })
+
+        /** Field by field from [closest], the closest lane first, then the cue. */
+        private fun timesOf(closest: List<TransitionLaneDto>): Times {
+            val start = closest.firstOrNull { it.startMs != null }
+            val time = closest.firstOrNull { it.timeMs != null }
+            val curve = closest.firstOrNull { it.curve != null }
+            val settings = closest.firstOrNull { it.settingsAt != null }
+            return Times(
+                Slot(
+                    startMs = start?.startMs ?: cue.startMs,
+                    timeMs = time?.timeMs ?: cue.timeMs,
+                    curve = curve?.curve ?: cue.curve,
+                    settingsAt = settings?.settingsAt ?: cue.settingsAt,
+                ),
+                start, time, curve, settings,
             )
         }
     }
@@ -181,34 +243,36 @@ internal class TransitionPlan private constructor(
             return Lanes(own, if (replaced) own else indexOf(resolver.slot(target, TransitionKind.DOWN)))
         }
 
-        private fun ownSlot(target: String, family: AttributeFamily): Slot = when (family) {
-            AttributeFamily.INTENSITY -> levelSlot(target)
-            AttributeFamily.COLOUR -> colourSlot(target)
-            else -> resolver.slot(target, kindOf(family))
+        private fun ownSlot(target: String, family: AttributeFamily): Slot = laneOf(target, family).let { (on, kind) -> resolver.slot(on, kind) }
+
+        /** The head and the kind whose lanes time [family] on [target]. */
+        private fun laneOf(target: String, family: AttributeFamily): Pair<String, TransitionKind> = when (family) {
+            AttributeFamily.INTENSITY -> levelLane(target)
+            AttributeFamily.COLOUR -> colourLane(target)
+            else -> target to kindOf(family)
         }
 
         /** Up or Down for [target]'s dimmer, or for a strobe with none beside it, for what lights its head. */
-        private fun levelSlot(target: String): Slot {
+        private fun levelLane(target: String): Pair<String, TransitionKind> {
             val own = dimmerOf(outgoing, target) to dimmerOf(incoming, target)
-            if (own.first != null || own.second != null) return resolver.slot(target, directionOf(own.first, own.second))
-            val levels = strobeOf(outgoing, target)?.levels ?: strobeOf(incoming, target)?.levels ?: return resolver.slot(target, TransitionKind.UP)
+            if (own.first != null || own.second != null) return target to directionOf(own.first, own.second)
+            val levels = strobeOf(outgoing, target)?.levels ?: strobeOf(incoming, target)?.levels ?: return target to TransitionKind.UP
             val set = levels.filter { rowOf(outgoing, it) != null || rowOf(incoming, it) != null }
             val on = set.map { it.targetKey }.distinct().singleOrNull()
             if (on != null) {
                 val colour = set.any { (rowOf(outgoing, it) ?: rowOf(incoming, it))?.colourIsIntensity == true }
-                return if (colour) colourSlot(on) else resolver.slot(on, directionOf(highest(outgoing, set), highest(incoming, set)))
+                return if (colour) colourLane(on) else on to directionOf(highest(outgoing, set), highest(incoming, set))
             }
-            return resolver.slot(target, directionOf(highest(outgoing, set), highest(incoming, set)))
+            return target to directionOf(highest(outgoing, set), highest(incoming, set))
         }
 
-        private fun colourSlot(target: String): Slot {
+        private fun colourLane(target: String): Pair<String, TransitionKind> {
             val rows = outgoing[target].orEmpty().values + incoming[target].orEmpty().values
-            if (rows.none { it.colourIsIntensity }) return resolver.slot(target, TransitionKind.COLOUR)
+            if (rows.none { it.colourIsIntensity }) return target to TransitionKind.COLOUR
             fun mixOf(side: Side): Int = side[target].orEmpty().values.filter { it.colourIsIntensity }.maxOfOrNull { brightness(it.value) } ?: 0
             val from = mixOf(outgoing)
             val to = mixOf(incoming)
-            val kind = if ((from == 0) == (to == 0)) TransitionKind.COLOUR else directionOf(from, to)
-            return resolver.slot(target, kind)
+            return target to if ((from == 0) == (to == 0)) TransitionKind.COLOUR else directionOf(from, to)
         }
 
         private fun directionOf(from: Int?, to: Int?): TransitionKind =
@@ -228,13 +292,10 @@ internal class TransitionPlan private constructor(
         private fun highest(side: Side, levels: List<HeadIntensity.LevelAttribute>): Int? =
             levels.mapNotNull { rowOf(side, it) }.maxOfOrNull { brightness(it.value) }
 
-        /** When the last slot that moves something ends. */
-        private fun lengthOf(byTarget: Map<String, Array<Lanes?>>, down: Slot): Long {
-            val all = slots.keys.toList()
-            val ends = ArrayList<Long>()
-            fun lanes(row: Assignment) = byTarget.getValue(row.targetKey)[MoveInDarkPlanner.familyOf(row).ordinal]!!
-            val beside = change.beside.groupBy { it.targetKey to it.attribute }
+        private val beside = change.beside.groupBy { it.targetKey to it.attribute }
 
+        /** Each attribute either of the GO's own cues sets, with its row on either side and whether it is seen to move. */
+        private inline fun forEachKey(visit: (target: String, attribute: String, from: Assignment?, to: Assignment?, moves: Boolean) -> Unit) {
             for (target in outgoing.keys + incoming.keys) {
                 val from = outgoing[target].orEmpty()
                 val to = incoming[target].orEmpty()
@@ -247,9 +308,29 @@ internal class TransitionPlan private constructor(
                         a != null -> comesOrGoes(a, others)
                         else -> change.arrives && comesOrGoes(b!!, others)
                     }
-                    if (moves) ends += all[lanes((a ?: b)!!).own].endMs
+                    visit(target, attribute, a, b, moves)
                 }
             }
+        }
+
+        /** What the GO's own cues change; an attribute both set the same is left out. */
+        fun changed(): List<Changed> {
+            val changed = ArrayList<Changed>()
+            forEachKey { target, attribute, from, to, moves ->
+                if (moves || from?.value != to?.value) {
+                    val (on, kind) = laneOf(target, MoveInDarkPlanner.familyOf((from ?: to)!!))
+                    changed += Changed(target, attribute, from, to, kind, resolver.times(on, kind), moves)
+                }
+            }
+            return changed
+        }
+
+        /** When the last slot that moves something ends. */
+        private fun lengthOf(byTarget: Map<String, Array<Lanes?>>, down: Slot): Long {
+            val all = slots.keys.toList()
+            val ends = ArrayList<Long>()
+            fun lanes(row: Assignment) = byTarget.getValue(row.targetKey)[MoveInDarkPlanner.familyOf(row).ordinal]!!
+            forEachKey { _, _, a, b, moves -> if (moves) ends += all[lanes((a ?: b)!!).own].endMs }
             for (row in change.released) {
                 val b = incoming[row.targetKey]?.get(row.attribute)
                 val others = beside[row.targetKey to row.attribute].orEmpty().filter { it.cueId != row.cueId }
@@ -273,12 +354,17 @@ internal class TransitionPlan private constructor(
         private fun comesOrGoes(row: Assignment, others: List<Assignment>): Boolean {
             val differs = others.any { it.value != row.value }
             row.strobe?.let { return differs || brightness(row.value) != it.rest }
-            val rule = row.compositionOverride.takeUnless { it == CompositionRule.UNSET } ?: row.category.defaultComposition
-            if (rule != CompositionRule.HTP && !row.colourIsIntensity) return differs
-            return brightness(row.value) > 0 || (differs && (rule != CompositionRule.HTP || row.replaceGroup != null))
+            if (!row.fadesAlone) return differs
+            return brightness(row.value) > 0 || (differs && (!row.isHtp || row.replaceGroup != null))
         }
     }
 }
+
+private val Assignment.isHtp: Boolean
+    get() = (compositionOverride.takeUnless { it == CompositionRule.UNSET } ?: category.defaultComposition) == CompositionRule.HTP
+
+/** Whether this row, set by one side of a GO only, fades from or to dark. Any other lands at once or stands until the end. */
+internal val Assignment.fadesAlone: Boolean get() = isHtp || colourIsIntensity
 
 /** One side of a GO: target → attribute → the row its cue means there. */
 private typealias Side = Map<String, Map<String, Assignment>>

@@ -50,6 +50,10 @@ data class TransitionLaneDto(
     val isBlank: Boolean get() = this == TransitionLaneDto(kind, target)
 }
 
+/** When a kind's changes run in a cue's transition from the one above it, for the Fade cell's picture. */
+@Serializable
+data class TransitionSpanDto(val kind: TransitionKind, val startMs: Long, val endMs: Long)
+
 object TransitionLimits {
     const val MAX_LANES = 64
     const val MAX_START_MS = 600_000L

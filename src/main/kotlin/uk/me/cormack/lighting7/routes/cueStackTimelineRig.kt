@@ -12,12 +12,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.Fixture
-import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
-import uk.me.cormack.lighting7.fixture.GroupableFixture
-import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureColourSettingValue
-import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
-import uk.me.cormack.lighting7.fx.AttributeChannelWriter
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.CueApplyData
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
@@ -25,7 +20,6 @@ import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
 import uk.me.cormack.lighting7.fx.HeadIntensity
 import uk.me.cormack.lighting7.fx.buildCombinedCueLayerCook
 import uk.me.cormack.lighting7.fx.buildCueApplyDataForCues
-import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.fx.family
 import uk.me.cormack.lighting7.fx.isControl
 import uk.me.cormack.lighting7.fx.toHexString
@@ -107,7 +101,7 @@ internal fun Route.routeApiRestCueStackTimelineRig(state: State) {
 /** 400 code: the column list named a problem; every one is in `problems`. */
 internal const val CODE_TIMELINE_RIG_INVALID = "TIMELINE_RIG_INVALID"
 
-private fun stackOf(project: DaoProject, stackId: Int): DaoCueStack? =
+internal fun stackOf(project: DaoProject, stackId: Int): DaoCueStack? =
     DaoCueStack.findById(stackId)?.takeIf { it.project.id == project.id }
 
 // ─── The stored columns ─────────────────────────────────────────────────────────────────────────
@@ -364,10 +358,8 @@ private class RigCellReader(
     private val intensity: Map<String, HeadIntensity>,
     private val projectId: org.jetbrains.exposed.v1.core.dao.id.EntityID<Int>,
 ) {
-    private val paletteNames = HashMap<UUID, String?>()
+    private val values = RowValueReader(fixtures, projectId)
     private val fixtureNames = HashMap<String, String>()
-
-    private fun paletteName(uuid: UUID): String? = paletteNames.getOrPut(uuid) { paletteInProject(projectId, uuid)?.name }
 
     private fun fixtureName(key: String): String = fixtureNames.getOrPut(key) {
         runCatching { fixtures.untypedGroupableFixture(key).displayName }.getOrDefault(key)
@@ -436,7 +428,7 @@ private class RigCellReader(
         val signatures = per.map { signatureOf(it.second) }
         val source = all.groupingBy { it.source }.eachCount().maxBy { it.value }.key
         val references = all.map { it.row.reference }.distinct()
-        val reference = references.singleOrNull()?.let(::paletteName)
+        val reference = references.singleOrNull()?.let(values::paletteName)
         val levels = if (family == AttributeFamily.INTENSITY) per.mapNotNull { (head, rows) -> levelOf(head, rows) } else emptyList()
         val colours = if (family == AttributeFamily.COLOUR) per.mapNotNull { (head, rows) -> colourOf(head, rows) } else emptyList()
         val attributes = all.map { it.row.attribute }.distinct().sorted()
@@ -463,15 +455,9 @@ private class RigCellReader(
         )
     }
 
-    /** [placed]'s declared attribute on its own head; null for a name the head no longer has. */
-    private fun declaredOf(placed: Placed): Fixture.Attribute? {
-        val fixture = runCatching { fixtures.untypedGroupableFixture(placed.row.targetKey) }.getOrNull() ?: return null
-        return FixtureAttributeCatalogue.of(fixture::class).byName[canonicalAttributeName(placed.row.attribute)]
-    }
-
     /** The controls [rows] set, each once by name with its value over the heads: fog first, then by name. */
     private fun controlsOf(rows: List<Placed>): List<TimelineRigControlDto> = rows
-        .mapNotNull { placed -> declaredOf(placed)?.takeIf { it.isControl() }?.let { it to placed } }
+        .mapNotNull { placed -> values.declaredOf(placed.row)?.takeIf { it.isControl() }?.let { it to placed } }
         .groupBy { (declared, _) -> declared.name to declared.displayName }
         .entries
         .sortedWith(compareBy({ it.value.first().first.category != AttributeCategory.ATMOSPHERE }, { it.key.second }))
@@ -479,7 +465,7 @@ private class RigCellReader(
 
     /** A level as a percentage, a range where the heads differ; a step by its option's name, else *Mixed*. */
     private fun controlValue(rows: List<Placed>): String {
-        val options = rows.map(::optionOf).distinct()
+        val options = rows.map { values.optionOf(it.row) }.distinct()
         if (options.any { it != null }) return options.singleOrNull() ?: "Mixed"
         val percents = rows.mapNotNull { (it.row.value as? AttributeValue.Slider)?.value ?: (it.row.value as? AttributeValue.Setting)?.channelValue }
             .map { (it.toInt() * 100 / 255.0).roundToInt() }
@@ -488,18 +474,10 @@ private class RigCellReader(
         return if (low == high) "$low%" else "$low–$high%"
     }
 
-    /** The name of the option whose band, running from its level to the next option's, holds the row's level. */
-    private fun optionOf(placed: Placed): String? {
-        val level = (placed.row.value as? AttributeValue.Setting)?.channelValue ?: return null
-        val fixture = runCatching { fixtures.untypedGroupableFixture(placed.row.targetKey) }.getOrNull() ?: return null
-        val setting = AttributeChannelWriter.resolveAttribute(fixture, canonicalAttributeName(placed.row.attribute))?.value as? DmxFixtureSetting<*> ?: return null
-        return (setting.sortedValues.lastOrNull { it.level <= level } ?: setting.sortedValues.first()).displayName
-    }
-
     /** What a Beam cell sets: each control by name and value, then the other attributes by name. */
     private fun beamLabel(rows: List<Placed>, controls: List<TimelineRigControlDto>): String {
         val others = rows.mapNotNull { placed ->
-            val declared = declaredOf(placed)
+            val declared = values.declaredOf(placed.row)
             if (declared?.isControl() == true) null else declared?.displayName ?: placed.row.attribute
         }
         return (controls.map { "${it.name} ${it.value}" } + others.distinct().sorted()).joinToString(", ")
@@ -523,23 +501,11 @@ private class RigCellReader(
         val colours = rows.filter { it.family == AttributeFamily.COLOUR }.sortedBy { it.rel.isNotEmpty() }
         colours.firstNotNullOfOrNull { it.row.value as? AttributeValue.Colour }?.let { return it.value.color.toHexString() to null }
         for (placed in colours) {
-            val level = (placed.row.value as? AttributeValue.Setting)?.channelValue
-                ?: (placed.row.value as? AttributeValue.Slider)?.value
-                ?: continue
-            val fixture = runCatching { fixtures.untypedGroupableFixture(placed.row.targetKey) }.getOrNull() ?: continue
-            val slot = wheelSlot(fixture, placed.row.attribute, level) ?: continue
-            return (slot.colourPreview ?: continue) to slotName(slot.name)
+            val slot = values.wheelSlotOf(placed.row) ?: continue
+            return (slot.colourPreview ?: continue) to wheelSlotName(slot.name)
         }
         return null
     }
-
-    private fun wheelSlot(fixture: GroupableFixture, attribute: String, level: UByte): DmxFixtureColourSettingValue? {
-        val setting = AttributeChannelWriter.resolveAttribute(fixture, canonicalAttributeName(attribute))?.value as? DmxFixtureSetting<*> ?: return null
-        return setting.valueForLevel(level) as? DmxFixtureColourSettingValue
-    }
-
-    private fun slotName(name: String): String =
-        name.lowercase().split('_').filter { it.isNotEmpty() }.joinToString(" ").replaceFirstChar { it.uppercase() }
 
     private fun signatureOf(rows: List<Placed>): String = rows.map { it.text }.sorted().joinToString(",")
 

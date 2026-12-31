@@ -111,6 +111,34 @@ object MoveInDarkPlanner {
         return heads.filterValues { lights(it, heads, byHead, content.intensityFxHeads) }.keys
     }
 
+    /** The heads out once [content]'s cue alone is up, as [HeadIntensity.isDark] would read them: one with no level channel never is. */
+    fun darkHeads(content: CueContent, heads: Map<String, HeadIntensity>): Set<String> {
+        val rows = effectiveRows(content.rows)
+        val up = rows.filter { above0(it.value) }.groupBy { it.targetKey }
+        val lit = litHeads(CueContent(rows, content.intensityFxHeads), heads)
+        return heads.filter { (key, head) ->
+            key !in lit && head.levelAttributes.isNotEmpty() && head.levelAttributes.none { level ->
+                up[level.targetKey].orEmpty().any { it.attribute == level.attribute || it.strobe?.sharedDimmer != null }
+            }
+        }.keys
+    }
+
+    /** A cue's rows with one per (head, attribute): a direct row over the group row it beats ([CueAssignmentResolver]'s specificity). */
+    fun effectiveRows(rows: List<CueAssignmentResolver.Assignment>): List<CueAssignmentResolver.Assignment> =
+        rows.groupBy { it.targetKey to it.attribute }.values.map { same -> same.firstOrNull { !it.targetIsGroup } ?: same.first() }
+
+    /**
+     * What a GO puts on [head] at once when it is dark and the cue lights it (D7), of the cue's [rows] on it. Empty
+     * where the cue moves nothing in the dark (no [settings]) or its [setting] keeps the head live.
+     */
+    fun catchUpRows(
+        head: HeadIntensity,
+        rows: List<CueAssignmentResolver.Assignment>,
+        settings: MoveInDarkSettings?,
+        setting: CueMoveInDarkSettings,
+    ): List<CueAssignmentResolver.Assignment> =
+        if (settings == null || setting.keepsLive(head.headKey, head.parentKey)) emptyList() else rows.filter { moves(it, head, settings) }
+
     /**
      * Every head the stack will move, by key. Empty when nothing ahead lights a dark head, or when no
      * target cue's setting moves it (the stack off and its cues on *Stack*, say).

@@ -1,7 +1,7 @@
 import { createSyncStore, sessionStorageArea } from '@/lib/syncStore'
 
 /** The cue editor's tabs, in the order they are drawn (show-cue-editing plan §4.1). */
-export const CUE_EDITOR_TABS = ['values', 'looks', 'fx', 'scenery', 'events', 'cue'] as const
+export const CUE_EDITOR_TABS = ['values', 'looks', 'fx', 'transition', 'scenery', 'events', 'cue'] as const
 export type CueEditorTab = (typeof CUE_EDITOR_TABS)[number]
 
 export function isCueEditorTab(value: unknown): value is CueEditorTab {

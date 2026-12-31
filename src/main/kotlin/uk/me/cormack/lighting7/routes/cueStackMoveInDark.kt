@@ -13,7 +13,7 @@ import uk.me.cormack.lighting7.fx.MoveInDarkPlanner
 import uk.me.cormack.lighting7.fx.buildCueApplyDataForCues
 import uk.me.cormack.lighting7.fx.cueContent
 import uk.me.cormack.lighting7.fx.cueMoveInDarkSettingsOf
-import uk.me.cormack.lighting7.fx.stackTransitionLengths
+import uk.me.cormack.lighting7.fx.stackTransitions
 import uk.me.cormack.lighting7.models.CueMoveInDarkMode
 import uk.me.cormack.lighting7.models.CueMoveInDarkSettings
 import uk.me.cormack.lighting7.models.DaoCueStack
@@ -65,7 +65,7 @@ internal fun stackMoveInDarkPlan(state: State, stack: DaoCueStack, rigLoaded: Bo
             entry.id.value to entry.autoAdvanceDelay?.toMillis()?.takeIf { entry.autoAdvance }
         }
         val cueByEntry = ordered.associate { it.entryId to it.cueId }
-        val lengths = stackTransitionLengths(state, ordered, stack.loop, entries.mapNotNull { it.cue }.associateBy { it.id.value })
+        val transitions = stackTransitions(state, ordered, stack.loop, entries.mapNotNull { it.cue }.associateBy { it.id.value })
         MoveInDarkPlanner.staticPlan(
             MoveInDarkPlanner.StaticInput(
                 settings = stack.moveInDarkSettings,
@@ -79,7 +79,7 @@ internal fun stackMoveInDarkPlan(state: State, stack: DaoCueStack, rigLoaded: Bo
                     }
                 },
                 followMs = { follows[it] },
-                fadeMs = { lengths[it] ?: applyData[cueByEntry[it]]?.fadeDurationMs ?: 0L },
+                fadeMs = { transitions[it]?.lengthMs ?: applyData[cueByEntry[it]]?.fadeDurationMs ?: 0L },
             ),
         )
     }

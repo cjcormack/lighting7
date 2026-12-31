@@ -197,6 +197,18 @@ describe('a change made elsewhere', () => {
     expect([cachedRow(1).layerCount, cachedRow(2).layerCount]).toEqual([9, 4])
   })
 
+  it('lands the row below too, and leaves an older answer about that cue its other reads', async () => {
+    await reading('list', 'timeline')
+    const answer = { entries: [], rigEntries: [], moveInDark: {} as never }
+    act(() => {
+      landStackCues(1, 10, { ...answer, rows: [cueRow(1)], rowsBelow: [cueRow(2, { transitionDurationMs: 9_000 })], revision: base + 5 }, { changed: [1] })
+      landStackCues(1, 10, { ...answer, rows: [cueRow(2, { transitionDurationMs: 4_000 })], entries: [{ ...entry(2), layers: ['new'] } as never], revision: base + 4 }, { changed: [2] })
+    })
+    expect(cachedRow(2)).toMatchObject({ transitionDurationMs: 9_000 })
+    const timeline = cueStacksApi.endpoints.cueStackTimeline.select(args)(store.getState()).data!
+    expect(timeline.entries.find((e) => e.entryId === entry(2).entryId)).toMatchObject({ layers: ['new'] })
+  })
+
   it('to scenery reads what tracks from it down the stack', async () => {
     await reading('timeline', 'cue')
     say([record('cues', 1, { fields: ['scenery'] })])

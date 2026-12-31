@@ -42,15 +42,19 @@ class ScreenReadLaneRoutesTest {
     @Test
     fun `every listed GET answers on the lane`() = testApplication {
         mountTestApp(state)
-        val (projectId, stackId, cueId) = transaction(state.database) {
+        val (projectId, stackId, cueId, entryId) = transaction(state.database) {
             val entry = DaoCueStackEntry.all().first { it.cue != null }
-            Triple(entry.stack.project.id.value, entry.stack.id.value, entry.cue!!.id.value)
+            listOf(entry.stack.project.id.value, entry.stack.id.value, entry.cue!!.id.value, entry.id.value)
         }
         val paths = SCREEN_READ_PATHS.map { regex ->
             regex.pattern.removePrefix("^").removeSuffix("/?$")
                 .replaceFirst("projects/\\d+", "projects/$projectId")
                 .replaceFirst("cue-stacks/\\d+", "cue-stacks/$stackId")
-                .replaceFirst("cues/\\d+", "cues/$cueId") + if (regex.pattern.contains("timeline/cues")) "?ids=$cueId" else ""
+                .replaceFirst("cues/\\d+", "cues/$cueId") + when {
+                    regex.pattern.contains("timeline/cues") -> "?ids=$cueId"
+                    regex.pattern.contains("transition") -> "?entryId=$entryId"
+                    else -> ""
+                }
         }
         for (path in paths) {
             val response = client.get(path)

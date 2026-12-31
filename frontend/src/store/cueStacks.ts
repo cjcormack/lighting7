@@ -26,6 +26,7 @@ import type {
   StackMoveInDarkPlan,
 } from '../api/cueStacksApi'
 import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite } from '../api/stackTimelineApi'
+import type { CueTransition } from '../api/transitionApi'
 import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
 export type { CueType, StackType } from '../api/cueStacksApi'
@@ -234,6 +235,23 @@ export const cueStacksApi = restApi.injectEndpoints({
         'GroupList',
         'Patch',
         'PatchDerived',
+      ],
+    }),
+
+    /**
+     * What a GO to an entry does and when, from the entry above it or [fromEntryId]: the cue editor's
+     * Transition tab. Read again whole on any cue, Look, palette, stack or rig change, since any cue of
+     * the stack may be either end or the one a head moves in the dark for.
+     */
+    cueTransition: build.query<CueTransition, { projectId: number; stackId: number; entryId: number; fromEntryId?: number | null }>({
+      query: ({ projectId, stackId, entryId, fromEntryId }) => ({
+        url: `projects/${projectId}/cue-stacks/${stackId}/transition`,
+        params: { entryId, ...(fromEntryId == null ? {} : { fromEntryId }) },
+      }),
+      transformResponse: withRevision<CueTransition>,
+      providesTags: [
+        'Cue', 'CueRows', 'CueList', 'CueStackList', 'CueStackRows', 'Look', 'LookRows', 'LookList', 'PaletteRows', 'PaletteList',
+        'StageElement', 'Fixture', 'GroupList', 'Patch', 'PatchDerived',
       ],
     }),
 
@@ -722,6 +740,7 @@ export const {
   useSetCueStackRigColumnsMutation,
   useCueStackTimelineRigQuery,
   useCueStackMoveInDarkQuery,
+  useCueTransitionQuery,
   useEditCueStackTimelineMutation,
   useCheckCueStackTimelineEditMutation,
   usePreviewLooseCueQuery,

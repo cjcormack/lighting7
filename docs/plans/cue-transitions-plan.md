@@ -160,8 +160,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Curves and storage | in review | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
 | 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
-| 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | | |
-| 4 | The Transition tab, read-only | planned | | | |
+| 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
+| 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | | |
 | 5 | Editing lanes | planned | | | |
 | 6 | Order and colour path | planned | | | |
 | 7 | FX in and FX out | planned | | | |
@@ -299,6 +299,11 @@ those steps the lanes' times.
 - **Docs:** `docs/api-reference.md`, `docs/cue-stacks-engineering.md` §"Timeline",
   `frontend/docs/ui-show.md`.
 - **Checks:** `routes.*` and `fx.*`; `npm run check:quick`.
+- **Corrected in the building:** the small picture's length and spans are on the stack list's rows alone. The Timeline draws the
+  Table's own Fade cell from those rows, so its read carries neither. A GO's frames do not say which cue it went from, so the
+  playhead follows a GO to this entry that takes as long as the transition drawn. `perHeadMs`, `order`, `colourPath` and the FX
+  lanes' own times are not in the read until the sessions that play them (6 and 7). An FX both cues share is matched by the GO's own
+  rule (`CueHolds.fxChange`): it is in neither FX list and adds nothing to the length. Drawing it as running through is still session 7's.
 
 ### Session 5 — Editing lanes
 
