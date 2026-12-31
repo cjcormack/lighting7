@@ -1069,7 +1069,7 @@ private class StackListContent(stacks: List<DaoCueStack>, private val state: Sta
     fun rowsOf(stack: DaoCueStack): List<CueStackCueEntry> {
         val entries = entriesOf(stack)
         val transitions = if (!isCurrentProject) emptyMap() else {
-            stackTransitions(state, entries.mapNotNull { e -> e.cueId?.let { CueEntryRef(e.id.value, it) } }, stack.loop, cuesById)
+            stackTransitions(state, entries.mapNotNull { e -> e.cueId?.let { CueEntryRef(e.id.value, it) } }, stack.loop, cuesById, stack.moveInDarkSettings)
         }
         return entries.mapIndexed { position, entry ->
             val cueId = entry.cueId

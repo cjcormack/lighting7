@@ -119,8 +119,9 @@ stored. At most one lane per (kind, target) and 64 lanes a cue; `startMs` 0 to 6
 kept and reported in a read-only `unknownTargets`, as Move in dark's live heads are.
 
 **Resolved**, field by field: the fixture's lane, then a group's holding that fixture, then the kind's,
-then the cue. Where two groups with lanes hold one head, the later in the list wins. `perHeadMs` ranks
-the heads of the lane that sets it, so a group inheriting the kind's keeps its place in the whole roll. A
+then the cue. Where two groups with lanes hold one head, the later in the list wins. The closest lane
+to set `perHeadMs` or `order` ranks its own heads: one that sets only an `order` rolls them among themselves, at the
+`perHeadMs` it inherits, from its own start. A group with neither keeps its place in the kind's whole roll. A
 group's heads are in its member order, a kind's in patch order, and a fixture with elements rolls across
 its elements.
 
@@ -162,8 +163,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
 | 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
 | 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
-| 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | | |
-| 6 | Order and colour path | planned | | | |
+| 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
+| 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | | |
 | 7 | FX in and FX out | planned | | | |
 | 8 | Shapes, copying and Claude's tools | planned | | | |
 | 9 | Scrub and Play on the rig | planned | | | |
@@ -343,6 +344,14 @@ those steps the lanes' times.
 - **Docs:** `docs/lighting-composition-model.md` (the colour rule), `docs/cue-stacks-engineering.md`; the API
   reference's note that these are not played goes.
 - **Checks:** `fx.*`, `routes.*`; `npm run check:quick`; the `[crossfade]` benchmark with a rolled lane.
+- **Corrected in the building:** a lane ranks only the heads the GO moves, so one that stays as it is, or that Move in dark has in
+  place or lands at the GO, leaves no gap and adds no length. A kind's or a
+  group's roll moves a fixture's elements together; only the fixture's own lane rolls across them. The rank is `SpreadOrder.steps`, since
+  `DistributionPlan` turns it into an FX's phase. *Random*'s seed is the cue's uuid, which another desk has too. A black or white end takes
+  the other's saturation as well as its hue, or black to blue would pass through grey. The read's `steps` carry each head's place, so the
+  tab ranks nothing; until the desk answers, an edit is drawn with the places and colours it last sent.
+- **Measured:** the rolled frame's p50 is 1.5 ms against 1.4 ms for `[crossfade-lanes]` and 0.8 ms with no lanes
+  (`docs/testing-engineering.md`).
 
 ### Session 7 — FX in and FX out
 

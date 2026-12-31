@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.FadeWeights
+import uk.me.cormack.lighting7.models.ColourPath
 
 /**
  * Where each fading cue stands on every part of the rig.
@@ -24,12 +25,20 @@ internal class CueFades {
         /** Whether a cue shows its stepped settings, where its lane says when they change. */
         val shows = HashMap<Int, Boolean>()
 
+        /** The way a cue's colour crosses, where its lane has it go round the wheel. */
+        val paths = HashMap<Int, ColourPath>()
+
+        /** The cues whose fade here was cut short part way, which keep the way their colour was going. */
+        val keeps = HashSet<Int>()
+
         fun copy(): Field {
             val copied = HashMap(weights)
             return Field(copied, crossings.copyOnto(copied)).also {
                 it.lanes.putAll(lanes)
                 it.from.putAll(from)
                 it.shows.putAll(shows)
+                it.paths.putAll(paths)
+                it.keeps.addAll(keeps)
             }
         }
 
@@ -37,6 +46,8 @@ internal class CueFades {
             weights.remove(cueId)
             from.remove(cueId)
             shows.remove(cueId)
+            paths.remove(cueId)
+            keeps.remove(cueId)
             crossings.arrive(cueId)
         }
 
@@ -44,6 +55,8 @@ internal class CueFades {
             weights.remove(cueId)
             from.remove(cueId)
             shows.remove(cueId)
+            paths.remove(cueId)
+            keeps.remove(cueId)
             crossings.forget(cueId)
         }
 
@@ -56,6 +69,14 @@ internal class CueFades {
         }
 
         fun showsIn(move: Move): Boolean? = move.frame?.changed(laneOf(move))?.let { it != move.leaves }
+
+        /** Give [move]'s cue its lane's colour path, none once it is fully in, and answer whether that is another. One that [keeps] its own is left. */
+        fun takePath(move: Move): Boolean {
+            if (move.cueId in keeps) return false
+            val arrived = !move.leaves && move.cueId !in weights
+            val path = if (arrived) null else move.frame?.colourPath(laneOf(move))?.takeIf { it != ColourPath.STRAIGHT }
+            return (if (path == null) paths.remove(move.cueId) else paths.put(move.cueId, path)) != path
+        }
 
         private fun laneOf(move: Move): Int = lanes.getValue(move.frame!!.plan).let { if (move.released) it.released else it.own }
     }
@@ -110,7 +131,7 @@ internal class CueFades {
     }
 
     private fun of(field: Field, levelFx: LevelFx?) =
-        FadeWeights(field.weights, field.crossings, levelFx = levelFx, shows = field.shows)
+        FadeWeights(field.weights, field.crossings, levelFx = levelFx, shows = field.shows, paths = field.paths)
 
     /** [cueId]'s weight where it is furthest from full, 1.0 once its fade is over everywhere. */
     fun weightOf(cueId: Int): Double = fields.minOf { it.weights[cueId] ?: 1.0 }
@@ -121,6 +142,8 @@ internal class CueFades {
         for (field in fields) {
             field.from.remove(cueId)
             field.shows.remove(cueId)
+            field.paths.remove(cueId)
+            field.keeps.remove(cueId)
             field.weights[cueId] = weight
             field.crossings.follow(listOf(cueId))
         }
@@ -130,7 +153,9 @@ internal class CueFades {
     fun put(move: Move) {
         for (field in fields) {
             field.from.remove(move.cueId)
+            field.keeps.remove(move.cueId)
             field.weightIn(move).let { if (it < 1.0) field.weights[move.cueId] = it else field.arrive(move.cueId) }
+            field.takePath(move)
         }
     }
 
@@ -151,6 +176,8 @@ internal class CueFades {
             field.weights.clear()
             field.from.clear()
             field.shows.clear()
+            field.paths.clear()
+            field.keeps.clear()
             field.crossings.clear()
         }
         join()
@@ -186,6 +213,7 @@ internal class CueFades {
                     arrived = true
                     changed = true
                 }
+                if (field.takePath(move)) changed = true
                 val shows = field.showsIn(move)
                 if (shows != null) {
                     if (field.shows.put(move.cueId, shows) != shows) changed = true
@@ -210,6 +238,7 @@ internal class CueFades {
             val done = frame?.progress(field.lanes.getValue(frame.plan).released) ?: 0.0
             val stands = field.weights[cueId] ?: 1.0
             field.from[cueId] = if (done >= 1.0) 0.0 else stands / (1.0 - done)
+            if (stands > 0.0 && stands < 1.0) field.keeps += cueId else field.keeps -= cueId
         }
     }
 
@@ -246,7 +275,7 @@ internal class CueFades {
     private fun join() {
         if (plans.isNotEmpty() || (!split && byKey.isEmpty())) return
         if (fields.any { it.weights.isNotEmpty() || !it.crossings.still }) return
-        val one = byFamily[AttributeFamily.INTENSITY.ordinal].apply { from.clear(); shows.clear() }
+        val one = byFamily[AttributeFamily.INTENSITY.ordinal].apply { from.clear(); shows.clear(); paths.clear(); keeps.clear() }
         fields = listOf(one)
         byFamily = Array(byFamily.size) { one }
         byKey = emptyMap()

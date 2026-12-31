@@ -856,8 +856,8 @@ by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. C
 A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
 everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
 it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
-**The five kinds for what a cue sets are played. `FX_IN`, `FX_OUT`, `perHeadMs`, `order` and `colourPath` are
-stored and not played yet**: FX fade over the cue's own fade, a lane's heads start together, and colour crosses straight.
+**The five kinds for what a cue sets are played. `FX_IN` and `FX_OUT` are stored and not played yet**: FX fade over the
+cue's own fade.
 
 They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
 `TransitionLaneDto`):
@@ -893,12 +893,24 @@ the cue's one fade. `TransitionPlan.compile` works them out once at the GO, from
 curve and the rows of both sides; the outgoing side is the outgoing cue, or the stage hold of a GO during a fade. A cue
 whose lanes time nothing gets no plan, and its GO is the one weight of §"Crossfade".
 
-- **Each (target, family) has a slot**: a start, a time, a curve and a `settingsAt`, found field by field from the closest
+- **Each (target, family) has a slot**: a start, a time, a curve, a `settingsAt` and a colour path, found field by field from the closest
   lane. That is the fixture's (an element's own, then its fixture's), then a group's holding it (the later in the list
   first), then the kind's, then the cue.
 - **Up or Down goes by the head**, from its level on the two sides, a side that sets none being 0: lower is Down, equal
   or higher Up. A head with no dimmer has its colour on Up or Down where one side of it is dark, else on Colour. A strobe is
   on its head's lane. White and amber go with the colour, and fine channels with the position.
+- **`perHeadMs` starts heads one after another**: a head's place in the `order`, from 0, times `perHeadMs` is added to its start. The place is
+  `SpreadOrder.steps`, the rank the order gives an FX, so *Centre out* starts a pair together.
+  - The closest lane to set `perHeadMs` or `order` ranks its own heads, less those a closer one ranks. One that sets only an `order`
+    rolls them among themselves at the `perHeadMs` it inherits, from the lane's start. A group with neither keeps its place in the kind's roll.
+  - Only heads the GO moves on the kind are ranked, so one that stays as it is, or that Move in dark has in place or catches up
+    (`MoveInDarkService.landedBy`), leaves no gap.
+  - A kind's heads are fixtures in patch order and a group's its members in theirs, a fixture's elements together. The lane of a
+    fixture with elements rolls across those.
+  - `RANDOM` is drawn from the cue's uuid, so it is the same at every GO, in the tab and on another desk.
+  - What a released stack leaves on a head the cue does not set rolls on Down.
+- **`colourPath`** is how the slot's colour crosses (`fx/ColourPaths.kt`): straight in RGB, or by hue, saturation and lightness round the wheel. The rule
+  is in `docs/lighting-composition-model.md` §"Crossfade behaviour". A fade cut short part way keeps its path, so nothing jumps, and a cue fully in has none.
 - **`CueFades` gives each part of the rig its own weights.** The fading cues' weights and `CueCrossings` are divided
   into fields, one for each set of keys that every running plan times alike, so a level both cues hold stays
   steady under any lanes, and what lands early lands on its own. They are one again once no plan is running and
@@ -910,7 +922,7 @@ whose lanes time nothing gets no plan, and its GO is the one weight of §"Crossf
 - **A cue with no fade may have lanes**: what a lane gives time takes it, and the rest lands at the GO. That GO is a
   crossfade, which plays no row's own fade time, so a Look that fades in over 2 s on a snap GO lands at once here, even on
   a key no lane is for.
-- **The length** is the end of the last lane that moves something: a lane for what neither side changes adds none. FX
+- **The length** is the end of the last lane that moves something: a lane for what neither side changes, or what Move in dark has in place or catches up, adds none. FX
   coming, going or still growing count the cue's own fade. A cue already up, held elsewhere, adds nothing of its own. It is how long the outgoing cue is kept, what Move in dark waits for and
   what the run state sends as `transitionDurationMs`. A follow still counts from the GO.
 - **A stack the playhead's GO lets go of** goes out on the lanes of the cue the GO goes to, joined to its fade: with the
@@ -1327,7 +1339,7 @@ Both cues are cooked alone on the running rig (`CookedCues`, the Timeline's rig 
 
 - **`lengthMs`, `fadeMs`, `curve`, `followMs`**: the whole length, the cue's own fade and curve, and the entry's follow, from the GO.
 - **`kinds`**: all seven, each with its `times` and `own`, whether the cue has a lane for the whole kind. `times` carries a source
-  per field (`startFrom`, `timeFrom`, `curveFrom`, `settingsFrom`): the lane's target, a null target for the kind's lane, and no
+  per field (`startFrom`, `timeFrom`, `curveFrom`, `settingsFrom`, `perHeadFrom`, `orderFrom`, `pathFrom`): the lane's target, a null target for the kind's lane, and no
   source for the cue's own. `FX_IN` and `FX_OUT` list the effects that come and go over the cue's own fade, until their lanes play: `own` is still true for a stored lane, with no source on its `times`.
   Only those count in `lengthMs`. In neither list is an effect that both cues share and the GO hands on, one that is fired on a delay or an
   interval, one the cue stomps as it comes, or one whose target the rig lacks. A cue gone to from itself moves none.
@@ -1338,13 +1350,16 @@ Both cues are cooked alone on the running rig (`CookedCues`, the Timeline's rig 
   cues' rows name, then any whole group that agrees. A cell is a row only where a lane times it apart from its fixture, and is under
   the fixture's row where that has a lane of its own. `heads` and `of` count fixtures. A group's `times` are those its heads take,
   which another group's lane can fill.
+- **`steps`** of a row or a kind, where its `times.perHeadMs` is not 0: the place of each head it speaks for that moves, in the group's
+  order, or a fixture's elements' where they differ, or for a kind in patch order. A head starts `step × perHeadMs` after `times.startMs`, which,
+  like a change's `atMs`, is the first head's. The kind's are only the heads that take its start and time too.
 - **`changes`** of a row, one per attribute: `from`, `to` (null where that cue does not set it) and `how`: `FADE` over the lane; `STEP`, `AT_GO` or
   `AT_END` at `atMs`; `IN_PLACE`, set in the dark already (after a chosen *from*, only what Move in dark would set after that cue).
   What Move in dark moves on a head that is dark in *from*, lit by this cue and not in place is `AT_GO`, since the desk's catch-up lands it as the GO
   comes (`MoveInDarkPlanner.catchUpRows`): after a chosen *from*, or a follow from the entry above too quick for the move.
   A head the cue keeps live, or a cue set *Off*, moves over its lane.
   A strobe is read off `StrobeStep`: a `STEP` at the lane's start or end where one side is lit, half way where both or neither
-  are, whatever `settingsAt` says, and a `FADE` between two speeds of one band. A colour's `paths` are 17 samples each, evenly over the fade's *progress*
+  are, whatever `settingsAt` says, and a `FADE` between two speeds of one band. A colour's `paths` are 17 samples each along its colour path, evenly over the fade's *progress*
   and not its time, so the reader applies the curve; at most four, for heads that go different ways.
 - **`scenery`** moves on its own time, and **`dark`** is the heads that move in the dark after this GO for a later cue. `tooQuick`
   on a move says a follow fires that cue before its heads are there, so its GO lands them. It is worked out for the entry the

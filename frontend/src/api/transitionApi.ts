@@ -30,6 +30,8 @@ export interface TransitionKindRead {
   /** The cue has a lane for the whole kind. */
   own: boolean
   times: TransitionTimes
+  /** The places in its own roll of the heads that run when the kind does. */
+  steps?: number[]
   rows?: TransitionRow[]
   /** On FX in and FX out, the effects that come or go. */
   fx?: { name: string; on: string }[]
@@ -40,16 +42,23 @@ export interface TransitionSource {
   target?: CueTarget | null
 }
 
-/** When a lane runs, and which lane each field came from; no source is the cue's own. */
+/** When a lane's first head runs, and which lane each field came from; no source is the cue's own. */
 export interface TransitionTimes {
   startMs: number
   timeMs: number
   curve: EasingCurve
   settingsAt: 'START' | 'HALF' | 'END'
+  /** How much later each head starts than the one before it in [order]. */
+  perHeadMs: number
+  order: string
+  colourPath: 'STRAIGHT' | 'SHORT' | 'LONG'
   startFrom?: TransitionSource | null
   timeFrom?: TransitionSource | null
   curveFrom?: TransitionSource | null
   settingsFrom?: TransitionSource | null
+  perHeadFrom?: TransitionSource | null
+  orderFrom?: TransitionSource | null
+  pathFrom?: TransitionSource | null
 }
 
 export interface TransitionRow {
@@ -60,6 +69,8 @@ export interface TransitionRow {
   /** The cue has a lane for exactly this. */
   own?: boolean
   times: TransitionTimes
+  /** Where its heads start one after another, each one's place: `perHeadMs` later a step. */
+  steps?: number[]
   /** On a group, how many of its fixtures change, of how many it has. */
   heads?: number | null
   of?: number | null

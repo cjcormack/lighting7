@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
 import uk.me.cormack.lighting7.fx.TransitionPlan.Change
 import uk.me.cormack.lighting7.fx.TransitionPlan.Slot
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TransitionKind.BEAM
@@ -18,6 +19,7 @@ import uk.me.cormack.lighting7.models.TransitionLaneDto
 import java.awt.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -27,11 +29,16 @@ class TransitionPlanTest {
 
     /** Two groups with a head in both, and a bar with cells. */
     private val rig = object : TransitionPlan.Rig {
+        override val fixtures: List<String> = listOf("a", "b", "c", "d", "e", "bar")
+
         override fun membersOf(group: String): Set<String> = when (group) {
             "front" -> setOf("a", "b")
             "side" -> setOf("b", "bar")
+            "backwards" -> setOf("d", "c", "b")
             else -> emptySet()
         }
+
+        override fun elementsOf(fixture: String): List<String> = if (fixture == "bar") (0..2).map { "bar.cell-$it" } else emptyList()
 
         override fun parentOf(key: String): String? = key.substringBefore('.').takeIf { it != key }
     }
@@ -77,7 +84,7 @@ class TransitionPlanTest {
         assertNull(planOf(emptyList(), everything("a")))
         assertNull(planOf(listOf(TransitionLaneDto(UP)), everything("a")))
         assertNull(planOf(listOf(TransitionLaneDto(FX_IN, timeMs = 500)), everything("a")))
-        assertNull(planOf(listOf(TransitionLaneDto(UP, perHeadMs = 100)), everything("a")), "each head later by is not played")
+        assertNull(planOf(listOf(TransitionLaneDto(UP, order = "REVERSE")), everything("a")), "an order with nothing between heads")
     }
 
     @Test
@@ -312,5 +319,134 @@ class TransitionPlanTest {
         assertEquals(1_000, Slot(1_000, 0, EasingCurve.LINEAR).changesMs)
         val slow = Slot(1_000, 2_000, EasingCurve.QUAD_IN)
         assertTrue(slow.progress(slow.changesMs) >= 0.5 && slow.progress(slow.changesMs - 1) < 0.5)
+    }
+
+    // ─── Each head later by, and the colour path (D6, D7) ────────────────────────────────────
+
+    /** When each of [heads] starts on Up. */
+    private fun TransitionPlan.starts(vararg heads: String): List<Long> = heads.map { slotOf(it, AttributeFamily.INTENSITY).startMs }
+
+    private fun rolled(order: String?, seed: Int = 7): List<Long> = assertNotNull(
+        TransitionPlan.compile(
+            listOf(TransitionLaneDto(UP, startMs = 1_000, perHeadMs = 100, order = order)), 3_000, EasingCurve.LINEAR,
+            everything("e", "d", "c", "b", "a"), rig, seed,
+        ),
+    ).starts("a", "b", "c", "d", "e")
+
+    @Test
+    fun `a kind's heads start one after another in patch order, by each order`() {
+        val normal = listOf<Long>(1_000, 1_100, 1_200, 1_300, 1_400)
+        assertEquals(normal, rolled(null))
+        assertEquals(normal, rolled("NORMAL"))
+        assertEquals(normal, rolled("POSITIONAL"))
+        assertEquals(normal.reversed(), rolled("REVERSE"))
+        assertEquals(listOf<Long>(1_200, 1_100, 1_000, 1_100, 1_200), rolled("CENTRE_OUT"))
+        assertEquals(listOf<Long>(1_000, 1_100, 1_200, 1_100, 1_000), rolled("CENTRE_IN"))
+    }
+
+    @Test
+    fun `a random order is each head once, and the same every time for one cue`() {
+        val drawn = rolled("RANDOM")
+        assertEquals(listOf<Long>(1_000, 1_100, 1_200, 1_300, 1_400), drawn.sorted())
+        assertEquals(drawn, rolled("RANDOM"))
+        assertNotEquals(1, (1..5).map { rolled("RANDOM", seed = it) }.distinct().size, "each cue draws its own")
+    }
+
+    @Test
+    fun `a group taking the kind's roll keeps its place in it, and one with its own rolls in its own order`() {
+        val kind = TransitionLaneDto(UP, perHeadMs = 100)
+        val heads = everything("a", "b", "c", "d", "e")
+        val inheriting = plan(kind, TransitionLaneDto(UP, group("backwards"), timeMs = 500), change = heads)
+        assertEquals(listOf<Long>(0, 100, 200, 300, 400), inheriting.starts("a", "b", "c", "d", "e"))
+        assertEquals(500, inheriting.slotOf("c", AttributeFamily.INTENSITY).timeMs)
+        val own = plan(kind, TransitionLaneDto(UP, group("backwards"), perHeadMs = 10), change = heads)
+        assertEquals(listOf<Long>(20, 10, 0), own.starts("b", "c", "d"))
+        assertEquals(listOf<Long>(0, 100), own.starts("a", "e"), "the rest close up")
+    }
+
+    @Test
+    fun `a head the GO does not move leaves no gap`() {
+        val change = Change(listOf(dimmer(1, "a", 0), dimmer(1, "b", 90), dimmer(1, "c", 0)), listOf(dimmer(2, "a", 90), dimmer(2, "b", 90), dimmer(2, "c", 90)))
+        val plan = plan(TransitionLaneDto(UP, perHeadMs = 100), change = change)
+        assertEquals(listOf<Long>(0, 100), plan.starts("a", "c"))
+        assertEquals(3_100, plan.lengthMs)
+    }
+
+    @Test
+    fun `a fixture's own roll goes across its cells, and its kind's or group's moves them together`() {
+        val cells = arrayOf("bar.cell-0", "bar.cell-1", "bar.cell-2")
+        val change = everything("b", *cells)
+        val lane = TransitionLaneDto(UP, fixture("bar"), perHeadMs = 100)
+        assertEquals(listOf<Long>(0, 100, 200), plan(lane, change = change).starts(*cells))
+        assertEquals(listOf<Long>(100, 100, 100), plan(lane.copy(target = null), change = change).starts(*cells))
+        assertEquals(listOf<Long>(100, 100, 100), plan(lane.copy(target = group("side")), change = change).starts(*cells))
+    }
+
+    @Test
+    fun `the last head to start ends the transition, and a snap cue with only a roll takes its time`() {
+        val lane = TransitionLaneDto(UP, perHeadMs = 250)
+        assertEquals(3_500, plan(lane, change = everything("a", "b", "c")).lengthMs)
+        val snap = plan(lane, change = everything("a", "b", "c"), fadeMs = 0)
+        assertEquals(500, snap.lengthMs)
+        assertTrue(TransitionPlan.takesTime(listOf(lane)))
+    }
+
+    @Test
+    fun `what a released stack leaves rolls on Down`() {
+        val released = listOf("a", "b", "c").map { dimmer(3, it, 200) }
+        val plan = plan(TransitionLaneDto(DOWN, perHeadMs = 100), change = Change(emptyList(), emptyList(), released, released))
+        val slots = plan.at(0).plan.let { p -> listOf("a", "b", "c").map { p.lanesOf(it, AttributeFamily.INTENSITY).released } }
+        assertEquals(3, slots.distinct().size)
+        assertEquals(3_200, plan.lengthMs)
+    }
+
+    @Test
+    fun `the colour path comes from the closest lane that sets one`() {
+        val plan = plan(
+            TransitionLaneDto(COLOUR, colourPath = ColourPath.SHORT), TransitionLaneDto(COLOUR, fixture("a"), colourPath = ColourPath.LONG),
+            change = everything("a", "b"),
+        )
+        assertEquals(ColourPath.LONG, plan.slotOf("a", AttributeFamily.COLOUR).colourPath)
+        assertEquals(ColourPath.SHORT, plan.slotOf("b", AttributeFamily.COLOUR).colourPath)
+        assertEquals(ColourPath.STRAIGHT, plan.slotOf("a", AttributeFamily.BEAM).colourPath)
+    }
+
+    @Test
+    fun `a lane that sets only an order rolls its own heads in it, at the time between heads it inherits`() {
+        val kind = TransitionLaneDto(UP, startMs = 1_000, perHeadMs = 100)
+        val heads = everything("a", "b", "c", "d", "e")
+        val ordered = plan(kind, TransitionLaneDto(UP, group("backwards"), order = "REVERSE"), change = heads)
+        assertEquals(listOf<Long>(1_000, 1_100, 1_200), ordered.starts("b", "c", "d"), "d, c, b in the group, reversed")
+        assertEquals(listOf<Long>(1_000, 1_100), ordered.starts("a", "e"), "the rest close up")
+
+        val cells = arrayOf("bar.cell-0", "bar.cell-1", "bar.cell-2")
+        val across = plan(kind, TransitionLaneDto(UP, fixture("bar"), order = "REVERSE"), change = everything("a", *cells))
+        assertEquals(listOf<Long>(1_000, 1_200, 1_100, 1_000), across.starts("a", *cells))
+    }
+
+    @Test
+    fun `a head Move in dark has in place or lands takes no step and adds no length`() {
+        fun moving(cueId: Int, pan: Int) = listOf("a", "b", "c").map { position(cueId, it, pan) }
+        fun change(vararg landed: String) = Change(
+            moving(1, 0), moving(2, 200), beside = landed.map { position(-1, it, 200) }, landed = landed.mapTo(HashSet()) { it to "position" },
+        )
+        val lane = TransitionLaneDto(POSITION, perHeadMs = 100)
+        fun startsOf(plan: TransitionPlan, vararg heads: String) = heads.map { plan.slotOf(it, AttributeFamily.POSITION).startMs }
+        val middle = plan(lane, change = change("b"))
+        assertEquals(listOf<Long>(0, 100), startsOf(middle, "a", "c"))
+        assertEquals(3_100, middle.lengthMs)
+        assertEquals(3_100, plan(lane, change = change("c")).lengthMs, "the last head")
+        val read = TransitionPlan.read(listOf(lane), 3_000, EasingCurve.LINEAR, change("b"), rig)
+        assertEquals(mapOf("a" to true, "b" to false, "c" to true), read.changed.associate { it.target to it.moves })
+    }
+
+    @Test
+    fun `a group is asked for its members once, however many heads it has`() {
+        var asked = 0
+        val counting = object : TransitionPlan.Rig by rig {
+            override fun membersOf(group: String): Set<String> = rig.membersOf(group).also { asked++ }
+        }
+        TransitionPlan.compile(listOf(TransitionLaneDto(UP, group("backwards"), perHeadMs = 100)), 3_000, EasingCurve.LINEAR, everything("b", "c", "d"), counting)
+        assertEquals(1, asked)
     }
 }

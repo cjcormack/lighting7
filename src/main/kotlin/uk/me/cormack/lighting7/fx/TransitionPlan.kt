@@ -4,8 +4,12 @@ import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
+import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
+import uk.me.cormack.lighting7.fx.group.SpreadOrder
+import uk.me.cormack.lighting7.fx.group.steps
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.SettingsAt
 import uk.me.cormack.lighting7.models.TransitionKind
@@ -20,6 +24,11 @@ import uk.me.cormack.lighting7.show.Fixtures
  * come field by field from the closest lane: its fixture's, then its group's (the later of two), then its
  * kind's, then the cue. Its kind is Colour, Position or Beam, or for a level Up or Down as the head rises or
  * falls between the two cues; a head with no dimmer has its colour for a level when either side is dark.
+ *
+ * *Each head later by* starts heads one after another, in the Order. The closest lane to set either rolls its own
+ * heads, less those a closer one rolls. Only heads the GO moves count, so one that stays as it is, or that Move in
+ * dark has in place, leaves no gap. The heads of a kind's lane are fixtures in patch order,
+ * of a group's its members in theirs, and of a fixture's its elements.
  */
 internal class TransitionPlan private constructor(
     private val slots: List<Slot>,
@@ -31,7 +40,13 @@ internal class TransitionPlan private constructor(
     val lengthMs: Long,
 ) {
     /** [startMs] after the GO, for [timeMs]. */
-    data class Slot(val startMs: Long, val timeMs: Long, val curve: EasingCurve, val settingsAt: SettingsAt = SettingsAt.HALF) {
+    data class Slot(
+        val startMs: Long,
+        val timeMs: Long,
+        val curve: EasingCurve,
+        val settingsAt: SettingsAt = SettingsAt.HALF,
+        val colourPath: ColourPath = ColourPath.STRAIGHT,
+    ) {
         val endMs: Long get() = startMs + timeMs
 
         /** How far the slot is through at [elapsedMs]. */
@@ -77,6 +92,8 @@ internal class TransitionPlan private constructor(
 
         fun changed(slot: Int): Boolean? = changed[slot]
 
+        fun colourPath(slot: Int): ColourPath = plan.slots[slot].colourPath
+
         /** The progress of the slot with the furthest to go. */
         val least: Double get() = progress.min()
     }
@@ -102,18 +119,29 @@ internal class TransitionPlan private constructor(
 
     /** What a lane's target covers. */
     interface Rig {
+        /** Every fixture, in patch order. */
+        val fixtures: List<String>
+
+        /** In the group's order. */
         fun membersOf(group: String): Set<String>
+
+        fun elementsOf(fixture: String): List<String>
 
         /** The fixture [key] is an element of. */
         fun parentOf(key: String): String?
 
         companion object {
-            fun of(fixtures: Fixtures): Rig = object : Rig {
+            fun of(rig: Fixtures): Rig = object : Rig {
+                override val fixtures: List<String> by lazy { rig.fixtures.map { it.key } }
+
                 override fun membersOf(group: String): Set<String> =
-                    runCatching { fixtures.untypedGroup(group).allMembers.mapTo(HashSet()) { it.key } }.getOrDefault(emptySet())
+                    runCatching { rig.untypedGroup(group).allMembers.mapTo(LinkedHashSet()) { it.key } }.getOrDefault(emptySet())
+
+                override fun elementsOf(fixture: String): List<String> =
+                    runCatching { (rig.untypedFixture(fixture) as? MultiElementFixture<*>)?.elements?.map { it.elementKey } }.getOrNull().orEmpty()
 
                 override fun parentOf(key: String): String? =
-                    runCatching { (fixtures.untypedGroupableFixture(key) as? FixtureElement<*>)?.parentFixture?.key }.getOrNull()
+                    runCatching { (rig.untypedGroupableFixture(key) as? FixtureElement<*>)?.parentFixture?.key }.getOrNull()
             }
         }
     }
@@ -129,10 +157,43 @@ internal class TransitionPlan private constructor(
         /** Whether effects of the GO's own cues come or go, which take the cue's own fade. */
         val movesFx: Boolean = false,
         val releasesFx: Boolean = false,
+        /** The (target, attribute)s Move in dark has in place or lands as the GO comes, which the fade does not move. */
+        val landed: Set<Pair<String, String>> = emptySet(),
     )
 
-    /** A kind's times for one target, and the lane each came from: null for the cue's own. */
-    class Times(val slot: Slot, val start: TransitionLaneDto?, val time: TransitionLaneDto?, val curve: TransitionLaneDto?, val settings: TransitionLaneDto?)
+    /**
+     * A kind's times for one target, field by field from [closest], the closest lane first, and the lane each came
+     * from: null for the [cue]'s own. [step] is its head's place among those that start one after another, 0 first.
+     */
+    class Times(private val closest: List<TransitionLaneDto>, private val cue: Slot, val step: Int = 0) {
+        val start = closest.firstOrNull { it.startMs != null }
+        val time = closest.firstOrNull { it.timeMs != null }
+        val curve = closest.firstOrNull { it.curve != null }
+        val settings = closest.firstOrNull { it.settingsAt != null }
+        val perHead = closest.firstOrNull { it.perHeadMs != null }
+        val order = closest.firstOrNull { it.order != null }
+        val path = closest.firstOrNull { it.colourPath != null }
+
+        /** The lane whose heads this one takes its place among. */
+        val roll = closest.firstOrNull { it.perHeadMs != null || it.order != null }
+
+        val perHeadMs: Long get() = perHead?.perHeadMs ?: 0L
+        val orderName: String get() = order?.order ?: DEFAULT_ORDER
+
+        /** When the first head runs. */
+        val lane = Slot(
+            startMs = start?.startMs ?: cue.startMs,
+            timeMs = time?.timeMs ?: cue.timeMs,
+            curve = curve?.curve ?: cue.curve,
+            settingsAt = settings?.settingsAt ?: cue.settingsAt,
+            colourPath = path?.colourPath ?: cue.colourPath,
+        )
+
+        /** When this head runs. */
+        val slot: Slot = if (step == 0) lane else lane.copy(startMs = lane.startMs + step * perHeadMs)
+
+        fun at(step: Int): Times = if (step == this.step) this else Times(closest, cue, step)
+    }
 
     /** One attribute a GO changes on [target], by the lane of [kind]. [moves] is false where it lands at once or stands until the end. */
     class Changed(
@@ -152,25 +213,31 @@ internal class TransitionPlan private constructor(
     }
 
     companion object {
+        const val DEFAULT_ORDER = "NORMAL"
+
         private val FX_KINDS = setOf(TransitionKind.FX_IN, TransitionKind.FX_OUT)
 
         /** Whether [lanes] time anything a cue sets; lanes for effects alone do not. */
         fun plays(lanes: List<TransitionLaneDto>): Boolean = lanes.any {
-            it.kind !in FX_KINDS && (it.startMs != null || it.timeMs != null || it.curve != null || it.settingsAt != null)
+            it.kind !in FX_KINDS &&
+                (it.startMs != null || it.timeMs != null || it.curve != null || it.settingsAt != null || it.perHeadMs != null || it.colourPath != null)
         }
 
         /** Whether [lanes] give a cue that snaps something to fade. */
         fun takesTime(lanes: List<TransitionLaneDto>): Boolean =
-            lanes.any { it.kind !in FX_KINDS && ((it.startMs ?: 0L) > 0L || (it.timeMs ?: 0L) > 0L) }
+            lanes.any { it.kind !in FX_KINDS && ((it.startMs ?: 0L) > 0L || (it.timeMs ?: 0L) > 0L || (it.perHeadMs ?: 0L) > 0L) }
 
-        /** The plan of [lanes] over a cue's own [fadeMs] and [curve] for [change], null where no lane [plays]. */
-        fun compile(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig): TransitionPlan? =
-            if (plays(lanes)) Compiler(Resolver(lanes, fadeMs, curve, rig), fadeMs, change).plan() else null
+        /**
+         * The plan of [lanes] over a cue's own [fadeMs] and [curve] for [change], null where no lane [plays]. [seed] is
+         * the cue's, which a *Random* order is drawn from.
+         */
+        fun compile(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig, seed: Int = 0): TransitionPlan? =
+            if (plays(lanes)) Compiler(Resolver(lanes, fadeMs, curve, rig), fadeMs, change, rig, seed).plan() else null
 
         /** The same plan read out, whether or not a lane [plays]: without one everything takes the cue's own time. */
-        fun read(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig): Reading {
+        fun read(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig, seed: Int = 0): Reading {
             val resolver = Resolver(lanes, fadeMs, curve, rig)
-            val compiler = Compiler(resolver, fadeMs, change)
+            val compiler = Compiler(resolver, fadeMs, change, rig, seed)
             return Reading(if (plays(lanes)) compiler.plan().lengthMs else fadeMs, compiler.changed(), resolver)
         }
     }
@@ -182,7 +249,8 @@ internal class TransitionPlan private constructor(
         private val cue = Slot(0, fadeMs, curve)
         private val found = HashMap<Pair<String?, TransitionKind>, Times>()
 
-        fun slot(target: String?, kind: TransitionKind): Slot = times(target, kind).slot
+        /** The members of [group], which one of the lanes names. */
+        fun membersOf(group: String): Set<String> = members.getValue(group)
 
         /** [kind]'s times for the head [target], or for everything no closer lane names. */
         fun times(target: String?, kind: TransitionKind): Times = found.getOrPut(target to kind) {
@@ -190,35 +258,24 @@ internal class TransitionPlan private constructor(
             val closest = if (target == null) emptyList() else {
                 val keys = listOfNotNull(target, rig.parentOf(target))
                 keys.mapNotNull { key -> lanes.firstOrNull { it.target?.type == "fixture" && it.target.key == key } } +
-                    lanes.filter { lane -> lane.target?.type == "group" && keys.any { it in members.getValue(lane.target.key) } }.asReversed()
+                    lanes.filter { lane -> lane.target?.type == "group" && keys.any { it in membersOf(lane.target.key) } }.asReversed()
             } + lanes.filter { it.target == null }
-            timesOf(closest)
+            Times(closest, cue)
         }
 
         /** [kind]'s times for [target] as a lane names it: a group has its own lane's and its kind's. */
         fun lane(target: CueTargetDto?, kind: TransitionKind): Times =
             if (target?.type != "group") times(target?.key, kind)
-            else timesOf(byKind[kind].orEmpty().let { lanes -> lanes.filter { it.target == target } + lanes.filter { it.target == null } })
-
-        /** Field by field from [closest], the closest lane first, then the cue. */
-        private fun timesOf(closest: List<TransitionLaneDto>): Times {
-            val start = closest.firstOrNull { it.startMs != null }
-            val time = closest.firstOrNull { it.timeMs != null }
-            val curve = closest.firstOrNull { it.curve != null }
-            val settings = closest.firstOrNull { it.settingsAt != null }
-            return Times(
-                Slot(
-                    startMs = start?.startMs ?: cue.startMs,
-                    timeMs = time?.timeMs ?: cue.timeMs,
-                    curve = curve?.curve ?: cue.curve,
-                    settingsAt = settings?.settingsAt ?: cue.settingsAt,
-                ),
-                start, time, curve, settings,
-            )
-        }
+            else Times(byKind[kind].orEmpty().let { lanes -> lanes.filter { it.target == target } + lanes.filter { it.target == null } }, cue)
     }
 
-    private class Compiler(private val resolver: Resolver, private val fadeMs: Long, private val change: Change) {
+    private class Compiler(
+        private val resolver: Resolver,
+        private val fadeMs: Long,
+        private val change: Change,
+        private val rig: Rig,
+        private val seed: Int,
+    ) {
         private val outgoing = sideOf(change.outgoing)
         private val incoming = sideOf(change.incoming)
         private val slots = LinkedHashMap<Slot, Int>()
@@ -230,20 +287,65 @@ internal class TransitionPlan private constructor(
                 val here = byTarget.getOrPut(row.targetKey) { arrayOfNulls(AttributeFamily.entries.size) }
                 if (here[family.ordinal] == null) here[family.ordinal] = lanesOf(row.targetKey, family)
             }
-            val families = AttributeFamily.entries.map { family -> indexOf(resolver.slot(null, kindOf(family))).let { Lanes(it, it) } }.toTypedArray()
-            val down = resolver.slot(null, TransitionKind.DOWN)
+            val families = AttributeFamily.entries.map { family -> indexOf(resolver.times(null, kindOf(family)).slot).let { Lanes(it, it) } }.toTypedArray()
+            val down = resolver.times(null, TransitionKind.DOWN).slot
             return TransitionPlan(slots.keys.toList(), byTarget, families, down, lengthOf(byTarget, down))
         }
 
         private fun indexOf(slot: Slot): Int = slots.getOrPut(slot) { slots.size }
 
         private fun lanesOf(target: String, family: AttributeFamily): Lanes {
-            val own = indexOf(ownSlot(target, family))
-            val replaced = change.released.isEmpty() || incoming[target].orEmpty().values.any { MoveInDarkPlanner.familyOf(it) == family }
-            return Lanes(own, if (replaced) own else indexOf(resolver.slot(target, TransitionKind.DOWN)))
+            val own = indexOf(laneOf(target, family).let { (on, kind) -> times(on, kind).slot })
+            return Lanes(own, if (change.released.isEmpty() || isReplaced(target, family)) own else indexOf(times(target, TransitionKind.DOWN).slot))
         }
 
-        private fun ownSlot(target: String, family: AttributeFamily): Slot = laneOf(target, family).let { (on, kind) -> resolver.slot(on, kind) }
+        /** Whether the cue coming in sets [family] on [target], so that what a released stack has there crosses with it. */
+        private fun isReplaced(target: String, family: AttributeFamily): Boolean =
+            incoming[target].orEmpty().values.any { MoveInDarkPlanner.familyOf(it) == family }
+
+        // ─── Each head later by ──────────────────────────────────────────────────────────────
+
+        private val placed = HashMap<Pair<String, TransitionKind>, Times>()
+        private val steps = HashMap<Pair<TransitionLaneDto, String>, Map<String, Int>>()
+
+        /** [kind]'s times for the head [on], in its place among those that start one after another. */
+        private fun times(on: String, kind: TransitionKind): Times = placed.getOrPut(on to kind) {
+            val times = resolver.times(on, kind)
+            val lane = times.roll?.takeIf { times.perHeadMs > 0L } ?: return@getOrPut times
+            times.at(steps.getOrPut(lane to times.orderName) { stepsOf(lane, times.orderName) }[headOf(on, lane)] ?: 0)
+        }
+
+        /** Each head's place in [order] among those the GO moves that [lane] rolls. */
+        private fun stepsOf(lane: TransitionLaneDto, order: String): Map<String, Int> {
+            val moving = moved[lane.kind].orEmpty().filter { resolver.times(it, lane.kind).roll == lane }.mapTo(HashSet()) { headOf(it, lane) }
+            val heads = when (lane.target?.type) {
+                null -> rig.fixtures
+                "group" -> resolver.membersOf(lane.target.key)
+                else -> rig.elementsOf(lane.target.key)
+            }.filter { it in moving }
+            val steps = (if (order == "RANDOM") SpreadOrder.RANDOM(seed) else SpreadOrder.fromName(order)).steps(heads.size)
+            return heads.withIndex().associate { (i, head) -> head to steps[i] - 1 }
+        }
+
+        /** The head of [lane] that [on] is or is part of. */
+        private fun headOf(on: String, lane: TransitionLaneDto): String = when (lane.target?.type) {
+            null -> rig.parentOf(on) ?: on
+            "group" -> if (on in resolver.membersOf(lane.target.key)) on else rig.parentOf(on) ?: on
+            else -> on
+        }
+
+        /** The heads the GO moves on each kind. */
+        private val moved: Map<TransitionKind, Set<String>> by lazy(LazyThreadSafetyMode.NONE) {
+            val moved = HashMap<TransitionKind, HashSet<String>>()
+            fun add(on: String, kind: TransitionKind) = moved.getOrPut(kind) { HashSet() }.add(on)
+            fun addOwn(row: Assignment) = laneOf(row.targetKey, MoveInDarkPlanner.familyOf(row)).let { (on, kind) -> add(on, kind) }
+            forEachKey { _, _, from, to, moves -> if (moves) addOwn((from ?: to)!!) }
+            for (row in change.released) {
+                if (!releasedMoves(row)) continue
+                if (isReplaced(row.targetKey, MoveInDarkPlanner.familyOf(row))) addOwn(row) else add(row.targetKey, TransitionKind.DOWN)
+            }
+            moved
+        }
 
         /** The head and the kind whose lanes time [family] on [target]. */
         private fun laneOf(target: String, family: AttributeFamily): Pair<String, TransitionKind> = when (family) {
@@ -304,6 +406,7 @@ internal class TransitionPlan private constructor(
                     val b = to[attribute]
                     val others = beside[target to attribute].orEmpty()
                     val moves = when {
+                        (target to attribute) in change.landed -> false
                         a != null && b != null -> crosses(a, b, others)
                         a != null -> comesOrGoes(a, others)
                         else -> change.arrives && comesOrGoes(b!!, others)
@@ -319,7 +422,7 @@ internal class TransitionPlan private constructor(
             forEachKey { target, attribute, from, to, moves ->
                 if (moves || from?.value != to?.value) {
                     val (on, kind) = laneOf(target, MoveInDarkPlanner.familyOf((from ?: to)!!))
-                    changed += Changed(target, attribute, from, to, kind, resolver.times(on, kind), moves)
+                    changed += Changed(target, attribute, from, to, kind, times(on, kind), moves)
                 }
             }
             return changed
@@ -331,19 +434,18 @@ internal class TransitionPlan private constructor(
             val ends = ArrayList<Long>()
             fun lanes(row: Assignment) = byTarget.getValue(row.targetKey)[MoveInDarkPlanner.familyOf(row).ordinal]!!
             forEachKey { _, _, a, b, moves -> if (moves) ends += all[lanes((a ?: b)!!).own].endMs }
-            for (row in change.released) {
-                val b = incoming[row.targetKey]?.get(row.attribute)
-                val others = beside[row.targetKey to row.attribute].orEmpty().filter { it.cueId != row.cueId }
-                val moves = if (b != null) {
-                    crosses(row, b, others)
-                } else {
-                    comesOrGoes(row, others + listOfNotNull(outgoing[row.targetKey]?.get(row.attribute)))
-                }
-                if (moves) ends += all[lanes(row).released].endMs
-            }
+            for (row in change.released) if (releasedMoves(row)) ends += all[lanes(row).released].endMs
             if (change.movesFx) ends += fadeMs
             if (change.releasesFx) ends += down.endMs
             return ends.maxOrNull() ?: fadeMs
+        }
+
+        /** Whether [row], of a stack the GO lets go of, is seen to move. */
+        private fun releasedMoves(row: Assignment): Boolean {
+            if ((row.targetKey to row.attribute) in change.landed) return false
+            val to = incoming[row.targetKey]?.get(row.attribute)
+            val others = beside[row.targetKey to row.attribute].orEmpty().filter { it.cueId != row.cueId }
+            return if (to != null) crosses(row, to, others) else comesOrGoes(row, others + listOfNotNull(outgoing[row.targetKey]?.get(row.attribute)))
         }
 
         /** Whether [from] giving way to [to], over [others], is seen to move: a value both hold does where [from] is only part way in. */

@@ -335,9 +335,8 @@ class CueLanesOnStageTest : RouteIntegrationTest() {
         }
     }
 
-    @Test
-    fun `a head moved in the dark is held to the lanes' end, not the cue's fade`() = testApplication {
-        mountTestApp(state)
+    /** A stack with Move in dark on its second cue, which has the spot out; the third lights it elsewhere. Its Move in dark is ticked by hand. */
+    private fun spotOut(): Pair<MoveInDarkService, Rig> {
         patch()
         LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-15ch", "spot", 41)
         val dimmer = 46
@@ -354,7 +353,7 @@ class CueLanesOnStageTest : RouteIntegrationTest() {
         val rig = stack(
             Q(null, SPOT to "255", SPOT_POSITION to "10,10"),
             Q(null, SPOT to "0"),
-            Q(200, SPOT to "255", SPOT_POSITION to "200,100", lanes = listOf(lane(TransitionKind.UP, 10_000))),
+            Q(200, SPOT to "255", SPOT_POSITION to "200,100", lanes = listOf(lane(TransitionKind.UP, 10_000), lane(TransitionKind.POSITION, 20_000))),
         )
         transaction(state.database) {
             DaoCueStack[rig.stack].moveInDarkSettings =
@@ -365,6 +364,13 @@ class CueLanesOnStageTest : RouteIntegrationTest() {
         await("Q1 lights the spot") { output() == 255 }
         next(rig)
         await("Q2 takes it out") { output() == 0 }
+        return moveInDark to rig
+    }
+
+    @Test
+    fun `a head moved in the dark is held to the lanes' end, not the cue's fade`() = testApplication {
+        mountTestApp(state)
+        val (moveInDark, rig) = spotOut()
         moveInDark.tick()
         step(200)
         moveInDark.tick()
@@ -373,6 +379,7 @@ class CueLanesOnStageTest : RouteIntegrationTest() {
         assertEquals(MoveInDarkService.HeadState.SET, moveInDark.statusOf(rig.stack)["spot"]?.state)
 
         next(rig)
+        assertEquals(10_000, manager.runState.runStateFor(state, rig.stack).transitionDurationMs, "its Position lane has nothing to move")
         step(9_000)
         moveInDark.tick()
 
@@ -382,6 +389,15 @@ class CueLanesOnStageTest : RouteIntegrationTest() {
             moveInDark.tick()
             moveInDark.handingOver(rig.stack).isEmpty()
         }
+    }
+
+    @Test
+    fun `a head Move in dark has yet to set lands at the GO, and its Position lane adds no length`() = testApplication {
+        mountTestApp(state)
+        val (_, rig) = spotOut()
+        next(rig)
+        assertEquals(listOf(200, 100), composed(SPOT_POSITION))
+        assertEquals(10_000, manager.runState.runStateFor(state, rig.stack).transitionDurationMs)
     }
 
     @Test

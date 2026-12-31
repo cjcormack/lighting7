@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { TransitionChange, TransitionTimes } from '@/api/transitionApi'
-import { barOf, endsOf, fadeWords, percentOf, pictureOf, progressAt, rampPoints, scaleOf, storedTimes, ticksOf, valueAt } from './transition'
+import type { TransitionChange } from '@/api/transitionApi'
+import { barOf, endsOf, fadeWords, percentOf, pictureOf, progressAt, rampPoints, scaleOf, spanOf, stepsDrawn, storedTimes, ticksOf, valueAt, valueOver } from './transition'
 import { laneRowsOf, sourceWords } from './rows'
-import { transitionRead } from '@/test/transition'
-
-const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', ...over })
+import { times, transitionRead } from '@/test/transition'
 
 describe('along the track', () => {
   it('scales to a little past the last end, on whole ticks', () => {
@@ -107,10 +105,16 @@ describe('stored lanes', () => {
       timeMs: 3_000,
       curve: 'QUAD_IN',
       settingsAt: 'HALF',
+      perHeadMs: 0,
+      order: 'NORMAL',
+      colourPath: 'STRAIGHT',
       startFrom: { target: null },
       timeFrom: { target: lane.target },
       curveFrom: { target: null },
       settingsFrom: null,
+      perHeadFrom: null,
+      orderFrom: null,
+      pathFrom: null,
     })
   })
 })
@@ -159,5 +163,46 @@ describe('the rows', () => {
     expect(sourceWords({ target: null }, row)).toBe('Intensity up')
     expect(sourceWords({ target: { type: 'group', key: 'front' } }, row)).toBe('set here')
     expect(sourceWords({ target: { type: 'group', key: 'all' } }, row)).toBe('all')
+  })
+})
+
+describe('heads that start one after another', () => {
+  const later = times(1_000, 2_000, { perHeadMs: 500 })
+  const up: TransitionChange = { attribute: 'dimmer', name: 'Intensity', how: 'FADE', from: { text: '0%', level: 0 }, to: { text: '100%', level: 255 } }
+
+  it('runs from the first head’s start to the last one’s end', () => {
+    expect(spanOf({ times: later, steps: [2, 1, 0] })).toEqual({ startMs: 1_000, timeMs: 3_000 })
+    expect(spanOf({ times: later, steps: [3] })).toEqual({ startMs: 2_500, timeMs: 2_000 })
+    expect(spanOf({ times: later })).toEqual({ startMs: 1_000, timeMs: 2_000 })
+  })
+
+  it('reads their range of levels while they differ, and one value once they agree', () => {
+    expect(valueOver(up, later, [0, 1, 2], 2_000)).toEqual({ text: '0–50%', level: 0, levelMax: 127 })
+    expect(valueOver(up, later, [0, 1, 2], 900)?.text).toBe('0%')
+    expect(valueOver(up, later, [0, 1, 2], 4_000)?.text).toBe('100%')
+  })
+
+  it('reads Mixed while a setting has changed on some, each half way along its own', () => {
+    const gobo: TransitionChange = { attribute: 'gobo', name: 'Gobo', how: 'STEP', atMs: 2_000, from: { text: 'Open' }, to: { text: 'Dots' } }
+    expect([1_999, 2_000, 2_500].map((ms) => valueOver(gobo, later, [0, 1], ms)?.text)).toEqual(['Open', 'Mixed', 'Dots'])
+  })
+
+  it('counts a value only one cue sets as landing on every head together', () => {
+    const lands: TransitionChange = { ...up, how: 'AT_GO', atMs: 0 }
+    expect(valueOver(lands, later, [0, 1], 0)?.text).toBe('100%')
+  })
+})
+
+describe('stepsDrawn', () => {
+  it('keeps every head up to the most, then the places that differ', () => {
+    expect(stepsDrawn([1, 0, 1], 3)).toEqual([1, 0, 1])
+    expect(stepsDrawn([2, 1, 0, 1, 2], 3)).toEqual([0, 1, 2])
+  })
+
+  it('samples evenly from the first place to the last, wherever those heads stand', () => {
+    const steps = [29, ...Array.from({ length: 29 }, (_, i) => i)]
+    const drawn = stepsDrawn(steps, 24)
+    expect(new Set(drawn).size).toBe(24)
+    expect([drawn[0], drawn[23]]).toEqual([0, 29])
   })
 })

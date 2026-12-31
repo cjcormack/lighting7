@@ -963,11 +963,16 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   drawn: the frames do not say which cue it went from. It stops at the end, or where another GO or a stop cut it short.
   Colours are the `--transition-*` tokens, light and dark. A cue open from no stack lists its stored lanes, with no *from*.
   - **Editing.** A drag of a bar moves its start, of its left edge its start with the end kept, of its right edge its time; fields under the lanes
-    type the same, and pick a curve and when settings change. An edit of a lane that inherits gives it one of its own; an emptied field or
+    type the same, and pick a curve, when settings change, how much later each head starts with its Order, and a colour's path, each drawn between
+    the lane's own two colours (`lib/transition/colourPath.ts`, the desk's `fx/ColourPaths.kt`). An edit of a lane that inherits gives it one of its own; an emptied field or
     *Use the cue’s* (Delete) gives it back. ⇧ or ⌘ and a press selects several, which move by as much each, though a lane that
     already follows another selected one, and would go where that goes, is left to follow it. ← → move by 0.1 s, ⇧ by 1 s, ⌥ the end. Bars snap to 0.1 s, to a still bar's
     ends, the follow and the fade within 6 px, and to nothing under ⌥. *Stretch all to* scales every lane and the cue's fade. FX lanes, scenery
     and Move in dark are read only.
+  - **Heads that start one after another** are a line each within one bar, which runs from the first head's start to the last one's end (`spanOf`); a
+    drag still writes the first head's start and each one's time. The value reads their range, or *Mixed*, while they differ. Each head's
+    place is the desk's (`steps`): a new Order, or a new colour path, is drawn once it answers. Over 24 heads the lines are an even sample of
+    their places, the first and the last among them (`stepsDrawn`).
   - **Drawing.** `drawnWith` (`lib/transition/edit.ts`) puts the cue's lanes, unsaved ones and a drag's draft included, over the desk's read by
     the desk's own rule, so what inherits moves with its lane; the desk's next read settles it. A gesture keeps the read it began on
     until it ends, so another window's edit moves no bar under the pointer. It writes once, on release or key up (`useTransitionEdits`).

@@ -303,6 +303,7 @@ registry all persist per rig — sharing one would make the numbers order-depend
 | `[chase-beat]` / `[chase-wall]` | 40 × `LedLightbar12PixelFixture.Mode48Ch` in two groups (480 `RgbwPixel` elements), 4 group colour FX across two speed masters — FLAT and PER_FIXTURE on both clocks | sweep C1 (per-tick target re-expansion), C2 (reflective property access on the colour write path), C6 (allocation bundle) |
 | `[crossfade]` | 168 `HexFixture`s, two cues × dimmer+colour rows (672 rows), 169 FX; drives `cueLayer.updateFadeWeights` at 62 fps | sweep C3 |
 | `[crossfade-lanes]` | the `[crossfade]` rig and frames, on a `TransitionPlan` with an Up, a Down and a Colour lane and 40 fixtures with a lane of their own | the cost of dividing a fade into fields (`CueFades`) |
+| `[crossfade-rolled]` | the same, with each head later than the last on Up, Down and Colour, and the colour round the wheel | the most fields a lane makes, one for each head, and the colour path |
 | `[colour-beat]` | 168 `HexFixture`s with colour FX and a half-covered programmer band | sweep C2 — scenario 2 was claimed to cover it and does not |
 | `[spawn-each]` / `[spawn-batch]` | scenario 1's fixtures, a **fresh** engine per sample, 168 dimmer FX put up as one cue GO would | sweep C7 — the only scenario that measures *adding* FX rather than ticking them |
 | `[cook-split]` / `[cook-once]` | a three-layer stack over a 168-head group: a 40-row Look bound to the group, a two-row palette layer, a Look holding 24 head-bound FX | sweep C8 — the only scenario that measures `CueComposer` rather than `FxEngine` |
@@ -678,6 +679,18 @@ on a plan with an Up, a Down and a Colour lane and 40 fixtures with a lane of th
 The machine was busy: `[crossfade]`'s p50 ran from 592 to 913 µs before and 570 to 856 µs after, and p99 from 7 to 44 ms, so
 the timings show only that neither variant is far from the old frame. The `[crossfade]` allocations do not overlap (806 to
 827 kB before, 786 to 798 kB after).
+
+**2026-12-31, the operator's Mac in an agent sandbox, JDK 25** — heads start one after another and colour goes round the wheel
+(cue-transitions session 6). Median of four runs. `[crossfade-rolled]` is new: 168 heads, each on a slot of its own:
+
+```
+[crossfade]        p50=766µs  mean=1108µs allocBytes/frame=778303
+[crossfade-lanes]  p50=1436µs mean=2253µs allocBytes/frame=805125
+[crossfade-rolled] p50=1530µs mean=2077µs allocBytes/frame=916438
+```
+
+The machine was busy (`[crossfade-rolled]`'s p50 ran from 1088 to 2185 µs, `[crossfade-lanes]`'s from 972 to 2027), so read the order and not
+the sizes. A rolled frame allocates about 110 kB more than one on lanes.
 
 ## The soak harness
 

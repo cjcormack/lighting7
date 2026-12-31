@@ -14,7 +14,10 @@ export interface LaneRow {
   /** What it goes between, or why nothing does. */
   sub: string
   depth: 0 | 1 | 2 | 3
+  /** The first head's, where they start one after another. */
   times: TransitionTimes
+  /** Each head's place among those that start one after another. */
+  steps?: readonly number[]
   /** Set by a lane of exactly this, so its bar is solid. */
   own: boolean
   /** Null for scenery and Move in dark, whose times no lane sets. */
@@ -49,22 +52,22 @@ function sceneryMove(element: StageElementDto | undefined, from: SceneryState, t
   return `${words(from)} → ${words(to)}`
 }
 
-const cueClock = (startMs: number, timeMs: number): TransitionTimes => ({ startMs, timeMs, curve: 'SINE_IN_OUT', settingsAt: 'HALF' })
+const cueClock = (startMs: number, timeMs: number): TransitionTimes => ({ startMs, timeMs, curve: 'SINE_IN_OUT', settingsAt: 'HALF', perHeadMs: 0, order: 'NORMAL', colourPath: 'STRAIGHT' })
 
 /** Whether a lane sets any of a kind's [times]; an FX lane's are stored but not played, so they are the cue's. */
-const isSetHere = (times: TransitionTimes): boolean => [times.startFrom, times.timeFrom, times.curveFrom, times.settingsFrom].some((source) => source != null)
+const isSetHere = (times: TransitionTimes): boolean => [times.startFrom, times.timeFrom, times.curveFrom, times.settingsFrom, times.perHeadFrom, times.orderFrom, times.pathFrom].some((source) => source != null)
 
 /** The lanes [read] draws, top to bottom: what the two cues change, and any kind with a lane of its own. */
 export function laneRowsOf(read: CueTransition, elements: ReadonlyMap<string, StageElementDto>): LaneRow[] {
   const rows: LaneRow[] = []
-  for (const { kind, own: stored, times, rows: targets = [], fx = [] } of read.kinds) {
+  for (const { kind, own: stored, times, steps, rows: targets = [], fx = [] } of read.kinds) {
     if (!stored && targets.length === 0 && fx.length === 0) continue
     const own = stored && isSetHere(times)
     const base = { kind, colour: KIND_COLOUR[kind] }
-    rows.push({ ...base, id: kind, label: KIND_LABEL[kind], sub: targets.length + fx.length === 0 ? 'Nothing changes' : '', depth: 0, times, own, target: null, changes: [] })
+    rows.push({ ...base, id: kind, label: KIND_LABEL[kind], sub: targets.length + fx.length === 0 ? 'Nothing changes' : '', depth: 0, times, steps, own, target: null, changes: [] })
     const add = (row: TransitionRow, depth: 1 | 2 | 3) => {
       const id = `${kind}|${row.target.type}|${row.target.key}`
-      rows.push({ ...base, id, label: row.name, sub: subOf(row), depth, times: row.times, own: row.own === true, target: row.target, changes: row.changes ?? [] })
+      rows.push({ ...base, id, label: row.name, sub: subOf(row), depth, times: row.times, steps: row.steps, own: row.own === true, target: row.target, changes: row.changes ?? [] })
       for (const head of row.rows ?? []) add(head, depth === 1 ? 2 : 3)
     }
     for (const row of targets) add(row, 1)

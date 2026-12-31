@@ -27,6 +27,7 @@ import {
 import { changesInFull, laneRowsOf, type LaneRow } from '@/lib/transition/rows'
 import {
   barOf,
+  changeAt,
   cssOf,
   endOf,
   endsOf,
@@ -38,9 +39,12 @@ import {
   rampPoints,
   scaleOf,
   secondsOf,
+  spanOf,
   storedTimes,
+  stepsDrawn,
   ticksOf,
-  valueAt,
+  timesAt,
+  valueOver,
   type TimeScale,
 } from '@/lib/transition/transition'
 import { isCueRow } from '@/api/cueStacksApi'
@@ -529,7 +533,7 @@ interface LaneProps {
 
 function Lane({ row, scale, at, selected, draggable, onSelect }: LaneProps) {
   const [main] = row.changes
-  const value = main == null ? null : valueAt(main, row.times, at)
+  const value = main == null ? null : valueOver(main, row.times, row.steps ?? [], at)
   return (
     <div className={cn(ROW, 'rounded-sm', selected && 'bg-black/[0.06] dark:bg-white/[0.06]')} data-lane={row.id}>
       <button
@@ -554,7 +558,7 @@ function Lane({ row, scale, at, selected, draggable, onSelect }: LaneProps) {
 const EDGE = 'absolute inset-y-0 w-2.5 cursor-ew-resize'
 
 const LaneTrack = memo(function LaneTrack({ row, scale, draggable = false }: { row: LaneRow; scale: TimeScale; draggable?: boolean }) {
-  const { left, width } = barOf(scale, row.times)
+  const { left, width } = barOf(scale, spanOf(row))
   return (
     <div className={cn(TRACK, row.depth === 0 ? 'h-5' : 'h-6')}>
       {row.changes[0] != null && <LaneArt change={row.changes[0]} row={row} scale={scale} />}
@@ -574,35 +578,51 @@ const LaneTrack = memo(function LaneTrack({ row, scale, draggable = false }: { r
   )
 })
 
-/** What the lane does, drawn under its bar: a colour's way across, a level's ramp, or where a setting changes. */
+/** The most heads a lane draws a line for: more are too thin to tell apart. */
+const MOST_LINES = 24
+
+/** What the lane does, drawn under its bar, a line for each head that starts at a time of its own: a colour's way across, a level's ramp, or where a setting changes. */
 function LaneArt({ change, row, scale }: { change: TransitionChange; row: LaneRow; scale: TimeScale }) {
   if (change.how === 'IN_PLACE') return <span className="absolute inset-x-0 bottom-0 h-0.5 opacity-60" style={{ background: row.colour }} />
+  const heads = (change.how === 'FADE' || change.how === 'STEP') && row.steps?.length ? row.steps : [0]
+  const lines = new Set(heads).size === 1 ? [heads[0]] : stepsDrawn(heads, MOST_LINES)
+
   const paths = change.paths ?? []
-  if (paths.length > 0) {
-    return (
-      <span className="absolute inset-0 flex flex-col opacity-80">
-        {paths.map((path, i) => (
-          <i key={i} className="flex-1" style={{ background: gradientOf(scale, row.times, path) }} />
-        ))}
-      </span>
-    )
-  }
+  if (paths.length > 1) return <Strips backgrounds={paths.map((path) => gradientOf(scale, { ...spanOf(row), curve: row.times.curve }, path))} />
+  if (paths.length === 1) return <Strips backgrounds={lines.map((step) => gradientOf(scale, timesAt(row.times, step), paths[0]))} />
+
   const steps = change.how !== 'FADE'
-  const place = percentOf(scale, change.atMs ?? 0)
+  const placeOf = (step: number) => percentOf(scale, changeAt(change, row.times, step).atMs ?? 0)
   if (steps && (change.from?.colour != null || change.to?.colour != null)) {
     const [from, to] = [change.from, change.to].map((v) => (v?.colour == null ? 'transparent' : cssOf(v.colour)))
-    return <span className="absolute inset-0 opacity-80" style={{ background: `linear-gradient(to right, ${from} ${place}%, ${to} ${place}%)` }} />
+    return <Strips backgrounds={lines.map((step) => `linear-gradient(to right, ${from} ${placeOf(step)}%, ${to} ${placeOf(step)}%)`)} />
   }
   const levelOf = (v: TransitionChange['from'], otherwise: number) => (v?.level == null ? otherwise : (v.levelMax ?? v.level) / 255)
   const from = levelOf(change.from, steps && change.from == null ? 0 : 0.15)
   const to = levelOf(change.to, steps && change.to == null ? 0 : 0.85)
   const y = (v: number) => 100 - v * 100
-  const points = steps ? `0,${y(from)} ${place},${y(from)} ${place},${y(to)} 100,${y(to)}` : rampPoints(scale, row.times, from, to)
+  const pointsAt = (step: number) =>
+    steps ? `0,${y(from)} ${placeOf(step)},${y(from)} ${placeOf(step)},${y(to)} 100,${y(to)}` : rampPoints(scale, timesAt(row.times, step), from, to)
+  const outlines = [...new Set(lines)].map(pointsAt)
   return (
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden className="absolute inset-0 size-full">
-      <polygon points={`0,100 ${points} 100,100`} fill={row.colour} opacity={0.25} />
-      <polyline points={points} fill="none" stroke={row.colour} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
+      {outlines.map((points) => (
+        <polygon key={points} points={`0,100 ${points} 100,100`} fill={row.colour} opacity={0.25 / outlines.length} />
+      ))}
+      {outlines.map((points) => (
+        <polyline key={points} data-head-line points={points} fill="none" stroke={row.colour} strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
+      ))}
     </svg>
+  )
+}
+
+function Strips({ backgrounds }: { backgrounds: readonly string[] }) {
+  return (
+    <span className="absolute inset-0 flex flex-col opacity-80">
+      {backgrounds.map((background, i) => (
+        <i key={i} data-head-line className="flex-1" style={{ background }} />
+      ))}
+    </span>
   )
 }
 

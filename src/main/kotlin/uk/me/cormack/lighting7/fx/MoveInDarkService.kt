@@ -280,6 +280,29 @@ class MoveInDarkService internal constructor(
     }
 
     /**
+     * The (head, attribute)s [stackId]'s GO onto [entryId], its cue [cueId] published, finds in place or lands at once:
+     * those [afterGo] hands over or catches up. Asked between [beforeGo] and that.
+     */
+    fun landedBy(stackId: Int, entryId: Int, cueId: Int): Set<Pair<String, String>> {
+        val landed = HashMap<String, List<CueAssignmentResolver.Assignment>>()
+        guarded("reading what a GO on stack $stackId finds in place") {
+            synchronized(lock) {
+                val run = stacks[stackId] ?: return@guarded
+                for ((key, head) in run.heads) if (head.held && head.move.targetEntryId == entryId) landed[key] = head.move.rows
+                val settings = run.catchUp ?: return@guarded
+                if (run.darkAtGo.isEmpty()) return@guarded
+                val heads = heads()
+                val rows = MoveInDarkPlanner.effectiveRows(cueLayer.assignmentsOf(cueId))
+                val byHead = rows.groupBy { it.targetKey }
+                for (key in litHeads(rows, heads)) {
+                    if (key in run.darkAtGo) landed[key] = MoveInDarkPlanner.catchUpRows(heads.getValue(key), byHead[key].orEmpty(), settings, run.catchUpCue)
+                }
+            }
+        }
+        return landed.values.flatMapTo(HashSet()) { rows -> rows.map { it.targetKey to it.attribute } }
+    }
+
+    /**
      * [stackId]'s GO onto [entryId] (its cue [cueId], labelled [label]) has landed, its crossfade
      * [fadeMs] long: every head moved for that entry hands over, every head dark as the GO began that
      * the cue lights catches up (D7), and the stack re-plans, off this thread.

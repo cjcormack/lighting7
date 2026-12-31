@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { TransitionLane } from '@/api/cuesApi'
 import type { CueTransition } from '@/api/transitionApi'
-import { TRANSITION_LANES, transitionRead } from '@/test/transition'
-import { drawnWith, editsOf, linesOf, movedBy, parseLaneTime, parseStretch, snapped, withEdits, withoutLanes } from './edit'
+import { times, TRANSITION_LANES, transitionRead } from '@/test/transition'
+import { drawnWith, editsOf, linesOf, movedBy, parseLaneTime, parsePerHead, parseStretch, snapped, withEdits, withoutLanes } from './edit'
 import { laneRowsOf } from './rows'
 
 const FRONT = { type: 'group', key: 'front' } as const
@@ -122,7 +122,7 @@ describe('editsOf', () => {
 })
 
 describe('a drag', () => {
-  const bar = (startMs: number, timeMs: number) => ({ times: { startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF' } as const })
+  const bar = (startMs: number, timeMs: number) => ({ times: times(startMs, timeMs) })
 
   it('moves a bar, its start or its end, and never past the GO or its other end', () => {
     expect(movedBy(bar(1_000, 3_000), 'move', -5_000)).toEqual({ startMs: 0 })
@@ -162,4 +162,40 @@ it('reads a typed time, empty as the wider lane’s, and refuses one the desk wo
 
 it('reads a length to stretch to, as long as the longest start and time together', () => {
   expect(['8', '1200', '10ms', '1201', '5ms', '0', '', 'soon'].map(parseStretch)).toEqual([8_000, 1_200_000, 10, undefined, undefined, undefined, undefined, undefined])
+})
+
+describe('heads that start one after another', () => {
+  const rolled = (steps: number[], perHeadMs = 500) => {
+    const read = transitionRead()
+    const [up, ...kinds] = read.kinds
+    const [front] = up.rows!
+    return { ...read, kinds: [{ ...up, rows: [{ ...front, steps, times: { ...front.times, perHeadMs, perHeadFrom: { target: FRONT } } }] }, ...kinds] }
+  }
+  const lanes = withEdits(TRANSITION_LANES, [{ kind: 'UP', target: FRONT, perHeadMs: 500 }])
+
+  it('counts the last head in the length, and draws a new time between heads at once', () => {
+    expect(drawnWith(rolled([0, 1, 2]), lanes, CUE)).toMatchObject({ lengthMs: 8_000 })
+    const wider = drawnWith(rolled([0, 1, 2]), withEdits(lanes, [{ kind: 'UP', target: FRONT, perHeadMs: 1_000 }]), CUE)
+    expect(wider.lengthMs).toBe(9_000)
+    expect(rowOf(wider, 'UP|group|front').times).toMatchObject({ startMs: 2_000, perHeadMs: 1_000 })
+  })
+
+  it('counts no head that is in place already or lands at the GO', () => {
+    for (const how of ['IN_PLACE', 'AT_GO'] as const) {
+      const read = rolled([])
+      const still = { ...read, kinds: read.kinds.map((k) => (k.kind !== 'UP' ? k : { ...k, rows: k.rows?.map((row) => ({ ...row, rows: [], changes: row.changes?.map((change) => ({ ...change, how })) })) })) }
+      expect(drawnWith(still, withEdits(lanes, [{ kind: 'UP', target: FRONT, timeMs: 60_000 }]), CUE).lengthMs).toBe(5_000)
+    }
+  })
+
+  it('snaps by the bar as drawn, and offers its last head’s end as a line', () => {
+    const row = rowOf(rolled([1, 2]), 'UP|group|front')
+    expect(snapped(row, 'start', 380, [2_900], 50, false)).toBe(400)
+    expect(snapped(row, 'end', 480, [8_500], 50, false)).toBe(500)
+    expect(linesOf(rowsOf(rolled([1, 2])), new Set(['COLOUR|fixture|hex-1']), { fadeMs: 5_000, followMs: null })).toEqual(expect.arrayContaining([2_500, 8_000]))
+  })
+
+  it('takes a time between heads no longer than the desk does', () => {
+    expect([parsePerHead('0.4'), parsePerHead('60'), parsePerHead('61'), parsePerHead('')]).toEqual([400, 60_000, undefined, null])
+  })
 })

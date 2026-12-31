@@ -191,7 +191,7 @@ export type TimelineEditOp =
   | { op: 'stateClear'; cueId: number; target: CueTarget; families?: string[] | null }
 
 /** A lane and the fields of it to write, null to clear one. */
-export type TransitionLaneEdit = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt'> & { kind: TransitionKind; target?: CueTarget }
+export type TransitionLaneEdit = Pick<TransitionLane, 'startMs' | 'timeMs' | 'curve' | 'settingsAt' | 'perHeadMs' | 'order' | 'colourPath'> & { kind: TransitionKind; target?: CueTarget }
 
 /**
  * An edit of a cue's transition, which the Transition tab makes and the Timeline never does. A lane of `transitionSet` is

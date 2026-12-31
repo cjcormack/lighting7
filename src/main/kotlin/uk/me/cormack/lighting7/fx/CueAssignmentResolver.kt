@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.fx
 import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.SliderStep
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.TargetRef
 import java.awt.Color
 import kotlin.math.floor
@@ -308,6 +309,8 @@ class CueAssignmentResolver {
         private val parts: Parts? = null,
         /** Whether [shows] stands in for the weights. */
         private val stepping: Boolean = false,
+        /** By cue, the way its colour crosses, for one whose lane has it go round the wheel. */
+        private val paths: Map<Int, ColourPath> = emptyMap(),
     ) {
         constructor(byCue: Map<Int, Double>) : this(byCue, crossings = null)
 
@@ -330,9 +333,12 @@ class CueAssignmentResolver {
         /** Whether any cue's lane says when its settings change. */
         internal val steps: Boolean get() = shows.isNotEmpty()
 
+        /** The way [cueId]'s colour crosses. */
+        internal fun colourPath(cueId: Int): ColourPath = (if (paths.isEmpty()) null else paths[cueId]) ?: ColourPath.STRAIGHT
+
         /** These weights for a stepped setting: a cue whose lane says is on or off, with nothing between. */
         internal val stepped: FadeWeights by lazy(LazyThreadSafetyMode.NONE) {
-            FadeWeights(byCue, crossings, crossingScale, levelFx, readOnly, shows, stepping = true)
+            FadeWeights(byCue, crossings, crossingScale, levelFx, readOnly, shows, stepping = true, paths = paths)
         }
 
         /** [assignment]'s effective weight for this frame. */
@@ -384,7 +390,7 @@ class CueAssignmentResolver {
 
         /** [cueIds] alone, each at its weight × [scale]. */
         fun scaled(cueIds: Iterable<Int>, scale: Double) =
-            FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale, levelFx, readOnly)
+            FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale, levelFx, readOnly, paths = paths)
 
         /** These weights, for a composition that is not the stage's. */
         internal fun forReading(): FadeWeights = FadeWeights(
@@ -395,6 +401,7 @@ class CueAssignmentResolver {
                     override fun at(targetKey: String, family: AttributeFamily) = live.at(targetKey, family).forReading()
                 }
             },
+            paths = paths,
         )
 
         companion object {
@@ -753,7 +760,8 @@ class CueAssignmentResolver {
                     // Its rows' own blend, at weights scaled to one: the fade is [weight]'s alone.
                     val scale = if (sum < 1.0) 1.0 / sum else 1.0
                     val own = composeByRule(rule, rows, weights.scaled(rows.map { it.cueId }, scale))
-                    blendTowards(below, own, weight, template.step)
+                    val path = rows.firstNotNullOfOrNull { row -> weights.colourPath(row.cueId).takeIf { it != ColourPath.STRAIGHT } }
+                    blendTowards(below, own, weight, template.step, path ?: ColourPath.STRAIGHT)
                 }
             }
             floorPosition = position
@@ -777,10 +785,10 @@ class CueAssignmentResolver {
     }
 
     /** [from] blended toward [to] by [progress], as an LTP crossfade blends ([interpolate]), exact at either end. */
-    private fun blendTowards(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep?): AttributeValue = when {
+    private fun blendTowards(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep?, path: ColourPath): AttributeValue = when {
         progress >= 1.0 -> to
         progress <= 0.0 -> from
-        else -> interpolate(from, to, progress, step)
+        else -> interpolate(from, to, progress, step, path)
     }
 
     /**
@@ -788,11 +796,11 @@ class CueAssignmentResolver {
      * ([composeLtp]) and a replacing stack's fold ([composeReplaced]) alike:
      * - Sliders: linear interpolation, from 0 when [from] is no slider; or, where [step] has nothing between
      *   the two, as settings.
-     * - Colour: RGB-linear via [blendExtendedColours], from black when [from] is no colour.
+     * - Colour: by [path] ([crossColours]), from black when [from] is no colour.
      * - Settings: snap at 50% fade progress.
      * - Position: linear pan/tilt; [to] at once when [from] is no position.
      */
-    private fun interpolate(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep? = null): AttributeValue = when (to) {
+    private fun interpolate(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep? = null, path: ColourPath = ColourPath.STRAIGHT): AttributeValue = when (to) {
         is AttributeValue.Slider -> {
             val o = (from as? AttributeValue.Slider)?.value?.toInt() ?: 0
             when {
@@ -804,7 +812,7 @@ class CueAssignmentResolver {
         }
         is AttributeValue.Colour -> {
             val o = (from as? AttributeValue.Colour)?.value ?: ExtendedColour.BLACK
-            AttributeValue.Colour(blendExtendedColours(o, to.value, progress))
+            AttributeValue.Colour(crossColours(o, to.value, progress, path))
         }
         is AttributeValue.Setting -> if (progress < 0.5) from else to
         is AttributeValue.Position -> {
@@ -1122,7 +1130,7 @@ class CueAssignmentResolver {
      * any lower-priority contributor that is still fading: this implements the cue-crossfade
      * behaviour from `docs/lighting-composition-model.md` §"Crossfade behaviour":
      * - Sliders: linear interpolation.
-     * - Colour: RGB-linear via [blendExtendedColours].
+     * - Colour: RGB-linear, or round the wheel where the winner's lane says ([crossColours]).
      * - Settings: snap at 50% fade progress.
      * - Position: linear pan/tilt. A head moved in the dark is already where the incoming cue
      *   puts it, held there by its stack's Move in dark contributor (`MoveInDarkService`).
@@ -1150,7 +1158,7 @@ class CueAssignmentResolver {
         } else {
             outgoing.value
         }
-        return interpolate(from, winner.value, progress, winner.step)
+        return interpolate(from, winner.value, progress, winner.step, weights.colourPath(winner.cueId))
     }
 
     /** A colour or level [value] at [progress] of the way up from dark; any other value as it is. */

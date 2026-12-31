@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.AttributeFamily
+import uk.me.cormack.lighting7.models.ColourPath
 import uk.me.cormack.lighting7.models.CueMoveInDarkMode
 import uk.me.cormack.lighting7.models.CueMoveInDarkSettings
 import uk.me.cormack.lighting7.models.CueStackEntryKind
@@ -160,7 +161,7 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
 
         val up = read.kind(TransitionKind.UP)
         assertTrue(up.own)
-        assertEquals(TransitionTimesDto(1_000, 5_000, EasingCurve.SINE_IN, SettingsAt.HALF, startFrom = TransitionSourceDto(), curveFrom = TransitionSourceDto()), up.times)
+        assertEquals(TransitionTimesDto(1_000, 5_000, EasingCurve.SINE_IN, SettingsAt.HALF, 0, "NORMAL", ColourPath.STRAIGHT, startFrom = TransitionSourceDto(), curveFrom = TransitionSourceDto()), up.times)
         val levels = up.rows.single()
         assertEquals(wash, levels.target)
         assertFalse(levels.own)
@@ -200,6 +201,47 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
             listed[1].transitionSpans,
         )
         assertTrue(listed[0].transitionSpans.isEmpty())
+    }
+
+    @Test
+    fun `a roll answers each head's place and a colour the way it goes, and the length counts both`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val (stack, entries) = seedStack(
+            SeedCue("Q1", rows = listOf(Triple(wash, "dimmer", "0"), Triple(wash, "rgbColour", "#0000ff"), Triple(fixture("spot"), "dimmer", "0"))),
+            SeedCue(
+                "Q2",
+                lanes = listOf(
+                    TransitionLaneDto(TransitionKind.UP, startMs = 1_000, perHeadMs = 500, order = "REVERSE"),
+                    TransitionLaneDto(TransitionKind.COLOUR, timeMs = 2_000, colourPath = ColourPath.LONG),
+                    TransitionLaneDto(TransitionKind.COLOUR, wash, perHeadMs = 100, order = "CENTRE_OUT"),
+                ),
+                rows = listOf(Triple(wash, "dimmer", "255"), Triple(wash, "rgbColour", "#ff8000"), Triple(fixture("spot"), "dimmer", "255")),
+            ),
+        )
+        val client = jsonClient()
+        val read = client.transition(stack, entries[1])
+        assertEquals(7_500, read.lengthMs, "the fourth head starts 1.5s after the first")
+
+        val up = read.kind(TransitionKind.UP)
+        assertEquals(listOf(3, 2, 1, 0), up.steps)
+        val washUp = up.rows.single { it.target == wash }
+        assertEquals(listOf(3, 2, 1), washUp.steps)
+        assertEquals(listOf(0), up.rows.single { it.target == fixture("spot") }.steps)
+        assertEquals(1_000L to 500L, washUp.times.startMs to washUp.times.perHeadMs)
+        assertEquals("REVERSE", washUp.times.order)
+        assertEquals(TransitionSourceDto() to TransitionSourceDto(), washUp.times.perHeadFrom to washUp.times.orderFrom)
+        assertNull(washUp.times.pathFrom)
+
+        val colour = read.kind(TransitionKind.COLOUR).rows.single()
+        assertEquals(listOf(1, 0, 1), colour.steps)
+        assertEquals(TransitionSourceDto(wash) to TransitionSourceDto(), colour.times.perHeadFrom to colour.times.pathFrom)
+        val path = colour.changes.single { it.attribute == "rgbColour" }.paths.single()
+        assertEquals(listOf("#0000ff", "#00ff40", "#ff8000"), listOf(path.first(), path[path.size / 2], path.last()))
+        assertTrue(read.kind(TransitionKind.COLOUR).steps.isEmpty(), "the kind has no roll of its own")
+
+        val spans = client.get("/api/rest/projects/$projectId/cue-stacks/$stack").body<CueStackDetails>().cues[1].transitionSpans
+        assertEquals(listOf(TransitionSpanDto(TransitionKind.UP, 1_000, 7_500), TransitionSpanDto(TransitionKind.COLOUR, 0, 2_100)), spans)
     }
 
     @Test
@@ -608,5 +650,27 @@ class CueStackTransitionRouteTest : RouteIntegrationTest() {
         val split = client.transition(stack, entries[2]).kind(TransitionKind.POSITION).rows.single()
         assertEquals(2 to 2, split.heads to split.of)
         assertEquals(listOf(heads[0]), split.rows.map { it.target })
+    }
+
+    @Test
+    fun `a head set in the dark takes no step of a roll and adds nothing to the length, here and in the stack's list`() = testApplication {
+        mountTestApp(state)
+        val spots = (1..3).map { i -> fixture("spot-$i").also { LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-15ch", it.key, i * 20) } }
+        fun rows(levels: List<String>, position: String) =
+            spots.zip(levels).flatMap { (spot, level) -> listOf(Triple(spot, "dimmer", level), Triple(spot, "position", position)) }
+        val client = jsonClient()
+        for ((dark, steps) in listOf(true to listOf(0, 1), false to listOf(0, 1, 2))) {
+            val (stack, entries) = seedStack(
+                SeedCue("Q1", rows = rows(listOf("255", "255", "0"), "10,10")),
+                SeedCue("Q2", rows = rows(listOf("255", "255", "255"), "200,100"), lanes = listOf(TransitionLaneDto(TransitionKind.POSITION, timeMs = 8_000, perHeadMs = 500))),
+                dark = dark,
+            )
+            val read = client.transition(stack, entries[1])
+            assertEquals(steps, read.kind(TransitionKind.POSITION).steps, "Move in dark on: $dark")
+            val length = 8_000L + 500 * steps.last()
+            assertEquals(length, read.lengthMs)
+            val listed = client.get("/api/rest/projects/$projectId/cue-stacks/$stack").body<CueStackDetails>().cues[1]
+            assertEquals(length, listed.transitionDurationMs)
+        }
     }
 }
