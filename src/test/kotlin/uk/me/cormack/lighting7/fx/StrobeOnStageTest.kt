@@ -13,10 +13,13 @@ import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoCueAdHocFxEntity
 import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.WindowedSlider
@@ -205,6 +208,33 @@ class StrobeOnStageTest : RouteIntegrationTest() {
         settle(rig, 1)
         awaitGone(rig.cues[0])
         awaitChannel(STROBE, 160, "at the end")
+    }
+
+    @Test
+    fun `an effect that has come in before the fade ends does not light the outgoing side`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(ORBIT, listOf("dimmer" to 0, "strobe" to 60), listOf("dimmer" to 0, "strobe" to 160))
+        transaction(state.database) {
+            DaoCueAdHocFxEntity.new {
+                cue = DaoCue[rig.cues[1]]
+                targetType = "fixture"; targetKey = HEAD
+                fxType = "Wave"; family = "intensity"; attribute = "dimmer"
+                cycle = 1.0; blendMode = "OVERRIDE"; order = "NORMAL"
+                parameters = emptyMap()
+                sortOrder = 0
+            }
+        }
+        for (timeMs in listOf(0L, 20L)) {
+            transaction(state.database) { DaoCue[rig.cues[1]].transition = listOf(TransitionLaneDto(TransitionKind.FX_IN, timeMs = timeMs)) }
+            manager.activateEntry(state, rig.stack, rig.entries[0])
+            settle(rig, 0)
+
+            manager.activateEntry(state, rig.stack, rig.entries[1])
+            runBlocking { delay(60) }
+            fadeTo(rig.cues[1], 250, 0.25)
+            awaitChannel(STROBE, 160, "the only lit side's, in over $timeMs ms")
+            manager.deactivateStack(rig.stack, state)
+        }
     }
 
     @Test

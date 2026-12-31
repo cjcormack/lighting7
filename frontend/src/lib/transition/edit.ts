@@ -30,10 +30,8 @@ const SOURCE = {
   colourPath: 'pathFrom',
 } as const satisfies Record<Field, keyof TransitionTimes>
 
-const FX_KINDS: ReadonlySet<TransitionKind> = new Set(['FX_IN', 'FX_OUT'])
-
-/** Whether [row] is a lane to edit: scenery and Move in dark keep clocks of their own, and FX take the cue's fade. */
-export const isEditable = (row: LaneRow): row is LaneRow & { kind: TransitionKind } => row.kind != null && !FX_KINDS.has(row.kind)
+/** Whether [row] is a lane to edit: scenery and Move in dark keep clocks of their own, and an effect both cues have runs on. */
+export const isEditable = (row: LaneRow): row is LaneRow & { kind: TransitionKind } => row.kind != null
 
 export const isSameTarget = (a: CueTarget | null | undefined, b: CueTarget | null | undefined): boolean => a?.type === b?.type && a?.key === b?.key
 
@@ -152,13 +150,10 @@ export function drawnWith(read: CueTransition, lanes: readonly TransitionLane[],
       rows: row.rows?.map((head) => rowOf(kind, head, chain)),
     }
   }
-  const kinds = read.kinds.map((k) => {
-    if (FX_KINDS.has(k.kind)) return { ...k, own: isOwn(k.kind, null, k.own), times: { ...k.times, timeMs: cue.fadeMs, curve: cue.curve } }
-    return { ...k, own: isOwn(k.kind, null, k.own), times: timesOf(k.kind, k.times, []), rows: k.rows?.map((row) => rowOf(k.kind, row, [])) }
-  })
+  const kinds = read.kinds.map((k) => ({ ...k, own: isOwn(k.kind, null, k.own), times: timesOf(k.kind, k.times, []), rows: k.rows?.map((row) => rowOf(k.kind, row, [])) }))
   if (!moved) return read
 
-  const lengthMs = read.lengthMs == null ? read.lengthMs : lengthOf(kinds, lanes, cue.fadeMs)
+  const lengthMs = read.lengthMs == null ? read.lengthMs : lengthOf(kinds, cue.fadeMs)
   const landing = (row: TransitionRow): TransitionRow => ({
     ...row,
     changes: row.changes?.map((c) => (c.how === 'AT_END' ? { ...c, atMs: lengthMs } : c)),
@@ -168,17 +163,17 @@ export function drawnWith(read: CueTransition, lanes: readonly TransitionLane[],
 }
 
 /** When the last lane that moves something ends. */
-function lengthOf(kinds: CueTransition['kinds'], lanes: readonly TransitionLane[], fadeMs: number): number {
-  if (!lanes.some((lane) => !FX_KINDS.has(lane.kind))) return fadeMs
+function lengthOf(kinds: CueTransition['kinds'], fadeMs: number): number {
   // A value that lands at once, is in place already or stands until the end times nothing.
   const isMoving = ({ how }: TransitionChange) => how === 'FADE' || how === 'STEP'
   const endsOf = (row: TransitionRow): number[] => {
     const heads = row.rows ?? []
     // A group whose heads each have a row of their own is only their summary.
     const speaks = row.heads == null || heads.length < row.heads
-    return [...(speaks && row.changes?.some(isMoving) ? [endOf(spanOf(row))] : []), ...heads.flatMap(endsOf)]
+    const moves = row.fx?.length || (speaks && row.changes?.some(isMoving))
+    return [...(moves ? [endOf(spanOf(row))] : []), ...heads.flatMap(endsOf)]
   }
-  const ends = kinds.flatMap((k) => (FX_KINDS.has(k.kind) ? (k.fx?.length ? [fadeMs] : []) : (k.rows ?? []).flatMap(endsOf)))
+  const ends = kinds.flatMap((k) => (k.rows ?? []).flatMap(endsOf))
   return ends.length === 0 ? fadeMs : Math.max(...ends)
 }
 
@@ -265,7 +260,7 @@ export function snapped(row: Pick<LaneRow, 'times' | 'steps'>, part: BarPart, by
 /** What a drag of the [selected] snaps to: the other bars' ends, the follow, the cue's fade and the GO. */
 export function linesOf(rows: readonly LaneRow[], selected: ReadonlySet<string>, { fadeMs, followMs }: Pick<CueTransition, 'fadeMs' | 'followMs'>): number[] {
   const above = aboveOf(rows)
-  const still = rows.filter((row) => !selected.has(row.id) && !above.get(row.id)!.some((r) => selected.has(r.id)))
+  const still = rows.filter((row) => !row.throughout && !selected.has(row.id) && !above.get(row.id)!.some((r) => selected.has(r.id)))
   return [...new Set([0, fadeMs, ...(followMs == null ? [] : [followMs]), ...still.map(spanOf).flatMap((span) => [span.startMs, endOf(span)])])]
 }
 

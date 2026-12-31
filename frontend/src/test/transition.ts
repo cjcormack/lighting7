@@ -1,5 +1,5 @@
-import type { TransitionLane } from '@/api/cuesApi'
-import type { CueTransition, TransitionTimes } from '@/api/transitionApi'
+import type { TransitionKind, TransitionLane } from '@/api/cuesApi'
+import type { CueTransition, TransitionRow, TransitionTimes } from '@/api/transitionApi'
 
 export const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', perHeadMs: 0, order: 'NORMAL', colourPath: 'STRAIGHT', ...over })
 
@@ -8,6 +8,24 @@ export const TRANSITION_LANES: TransitionLane[] = [
   { kind: 'UP', target: { type: 'group', key: 'front' }, startMs: 2_000 },
   { kind: 'POSITION', startMs: 1_000 },
 ]
+
+/** [transitionRead] with a wave and a strobe coming on, the group's on its own lane, a chase going and a pulse in both cues. */
+export function transitionReadWithFx(): CueTransition {
+  const read = transitionRead()
+  const wash = { type: 'group', key: 'wash' } as const
+  const spot = { type: 'fixture', key: 'spot' } as const
+  const rows: Partial<Record<TransitionKind, TransitionRow[]>> = {
+    FX_IN: [
+      { target: wash, name: 'Wash', own: true, times: times(3_000, 5_000, { startFrom: { target: wash } }), fx: [{ name: 'Wave', on: 'Wash' }, { name: 'Strobe', on: 'Spot, Wash' }] },
+      { target: spot, name: 'Spot', times: times(0, 5_000), fx: [{ name: 'Wave', on: 'Spot' }] },
+    ],
+    FX_OUT: [{ target: spot, name: 'Spot', times: times(0, 5_000), fx: [{ name: 'Chase', on: 'Spot' }] }],
+  }
+  return { ...read, lengthMs: 8_000, kinds: read.kinds.map((k) => ({ ...k, rows: rows[k.kind] ?? k.rows })), runsOn: [{ name: 'Pulse', on: 'Hex 1' }] }
+}
+
+/** The lanes [transitionReadWithFx]'s cue stores. */
+export const TRANSITION_FX_LANES: TransitionLane[] = [...TRANSITION_LANES, { kind: 'FX_IN', target: { type: 'group', key: 'wash' }, startMs: 3_000 }]
 
 /**
  * The transition into entry 102 from 101 on a 5s fade: the front up on its own lane with one head apart,

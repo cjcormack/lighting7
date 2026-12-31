@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TransitionLane } from '@/api/cuesApi'
 import type { CueTransition } from '@/api/transitionApi'
-import { times, TRANSITION_LANES, transitionRead } from '@/test/transition'
+import { times, TRANSITION_FX_LANES, TRANSITION_LANES, transitionRead, transitionReadWithFx } from '@/test/transition'
 import { drawnWith, editsOf, linesOf, movedBy, parseLaneTime, parsePerHead, parseStretch, snapped, withEdits, withoutLanes } from './edit'
 import { laneRowsOf } from './rows'
 
@@ -68,6 +68,26 @@ describe('drawnWith', () => {
     const at = (lanes: TransitionLane[]) => rowOf(drawnWith(stepped, lanes, CUE), 'BEAM|fixture|spot').changes[0].atMs
     expect(at([{ kind: 'BEAM', startMs: 1_000 }])).toBe(3_500)
     expect(at([{ kind: 'BEAM', startMs: 1_000, settingsAt: 'END' }])).toBe(6_000)
+  })
+})
+
+describe('effects', () => {
+  const read = transitionReadWithFx()
+  const WASH = { type: 'group', key: 'wash' } as const
+
+  it('come and go on their own lanes, which count in the length', () => {
+    expect(drawnWith(read, TRANSITION_FX_LANES, CUE)).toBe(read)
+    const late = drawnWith(read, withEdits(TRANSITION_FX_LANES, [{ kind: 'FX_IN', target: WASH, startMs: 9_000 }, { kind: 'FX_OUT', timeMs: 500 }]), CUE)
+    expect(starts(late, ['FX_IN|group|wash', 'FX_IN|fixture|spot'])).toEqual([9_000, 0])
+    expect(rowOf(late, 'FX_OUT|fixture|spot').times).toMatchObject({ timeMs: 500, timeFrom: { target: null } })
+    expect(late.lengthMs).toBe(14_000)
+    expect(rowOf(late, 'runs|0').times.timeMs).toBe(14_000)
+  })
+
+  it('are edited as any lane, but for one that runs on, which snaps nothing', () => {
+    const rows = rowsOf({ ...read, lengthMs: 9_300 })
+    expect(editsOf(rows, new Set(['FX_IN|fixture|spot', 'runs|0']), () => ({ startMs: 700 }))).toEqual([{ kind: 'FX_IN', target: { type: 'fixture', key: 'spot' }, startMs: 700 }])
+    expect(linesOf(rows, new Set(['FX_IN']), { fadeMs: 5_000, followMs: null })).not.toContain(9_300)
   })
 })
 

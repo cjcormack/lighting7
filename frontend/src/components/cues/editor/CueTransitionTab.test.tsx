@@ -9,7 +9,7 @@ import type { CueTransition } from '@/api/transitionApi'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import { cueRow, markerRow, stackRow } from '@/test/cueEntries'
-import { TRANSITION_LANES, transitionRead } from '@/test/transition'
+import { TRANSITION_FX_LANES, TRANSITION_LANES, transitionRead, transitionReadWithFx } from '@/test/transition'
 
 let READ: CueTransition | undefined
 let STACK: CueStack
@@ -110,13 +110,14 @@ describe('CueTransitionTab', () => {
     expect(document.querySelector('[data-lane="DOWN"]')).toBeNull()
   })
 
-  it('draws a stored FX lane dashed while it plays on the cue’s own times', () => {
-    const read = transitionRead()
-    READ = { ...read, kinds: read.kinds.map((k) => (k.kind === 'FX_IN' ? { ...k, own: true } : k)) }
-    draw(makeCue({ transition: [...TRANSITION_LANES, { kind: 'FX_IN', timeMs: 1_000 }] }))
-    expect(lane('FX_IN').querySelector('[data-lane-bar]')).toHaveAttribute('data-lane-bar', 'inherits')
-    fireEvent.click(lane('FX_IN').querySelector('button')!)
-    expect(document.querySelector('[data-lane-readout]')).toHaveTextContent('Time · the cue5s')
+  it('draws the effects that come and go on their lanes, and one in both cues across the whole transition', () => {
+    READ = transitionReadWithFx()
+    draw(makeCue({ transition: TRANSITION_FX_LANES }))
+    expect(lane('FX_IN|group|wash')).toHaveTextContent('Wave, Strobe')
+    expect(lane('FX_IN|group|wash').querySelector('[data-lane-bar]')).toHaveAttribute('data-lane-bar', 'own')
+    expect(lane('runs|0')).toHaveTextContent('PulseHex 1 · runs through')
+    fireEvent.click(lane('runs|0').querySelector('button')!)
+    expect(document.querySelector('[data-lane-readout]')).toHaveTextContent('Time · the whole transition8s')
   })
 
   it('says the whole length and the fade it is from, and the follow with its line', () => {
@@ -632,6 +633,17 @@ describe('CueTransitionTab', () => {
         { kind: 'COLOUR', target, order: 'CENTRE_OUT' },
         { kind: 'COLOUR', target, colourPath: 'SHORT' },
       ])
+    })
+
+    it('offers an effect a start, a time and a curve, and nothing for its heads', async () => {
+      READ = transitionReadWithFx()
+      draw(makeCue({ transition: TRANSITION_FX_LANES }))
+      fireEvent.click(lane('FX_IN|group|wash').querySelector('button')!)
+      const fields = document.querySelector<HTMLElement>('[data-lane-fields]')!
+      expect(fields).toHaveTextContent('FX in · Wave, Strobe')
+      expect(fields).toHaveTextContent('Start · set here')
+      expect(fields).toHaveTextContent('Curve · the cue')
+      for (const refused of ['Each head later by', 'Order', 'Settings change', 'Colour path']) expect(fields).not.toHaveTextContent(refused)
     })
 
     it('offers a colour path on colours alone, and only orders a transition can take', () => {

@@ -678,7 +678,8 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    reports no fade (`fadeStartedAtMs` null).
 4. FX fade by weight with the values (effects plan D1): on a crossfading GO the incoming cue's
    new FX grow from nothing and the outgoing cue's shrink to nothing, each instance's envelope
-   ramping on the clock over the cue's fade and curve; the FX the two cues share run on
+   ramping on the clock over the cue's fade and curve, or by the *FX in* or *FX out* lane of its target
+   (§"Transition lanes"); the FX the two cues share run on
    (§"Holds", P4). A side with FX and no rows fades all the same — the gate is rows *or*
    FX, so an FX-only cue fades. A first GO from a stopped stack fades the same way with nothing
    going out: an HTP key's one contributor reads value × weight, so it fades up from 0 (or from a
@@ -800,8 +801,9 @@ no late tick writes an old weight over a cue just put at full.
 
 `cancel` treats the FX as it treats the rows: the abandoned outgoing cue's leaving FX are
 removed at once (`FxEngine.retireLeaving`) unless a hold has it again — that hold took them back — or
-the cancelling GO is bringing it back (`returning`), whose acquire takes them back; the incoming
-cue's FX are pinned at full (`settleFx`). The driver is started for a
+the cancelling GO is bringing it back (`returning`), whose acquire takes them back. The incoming
+cue's FX are left as they are: once its hold has gone, the stack manager puts at full (`settleFx`) only those
+that stay on, because another hold keeps the cue or the next cue adopted them. The driver is started for a
 side with FX and no rows too, so that a cancel can find them; its tick moves only rows.
 
 ### A GO during a fade
@@ -856,8 +858,6 @@ by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. C
 A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
 everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
 it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
-**The five kinds for what a cue sets are played. `FX_IN` and `FX_OUT` are stored and not played yet**: FX fade over the
-cue's own fade.
 
 They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
 `TransitionLaneDto`):
@@ -922,11 +922,18 @@ whose lanes time nothing gets no plan, and its GO is the one weight of §"Crossf
 - **A cue with no fade may have lanes**: what a lane gives time takes it, and the rest lands at the GO. That GO is a
   crossfade, which plays no row's own fade time, so a Look that fades in over 2 s on a snap GO lands at once here, even on
   a key no lane is for.
-- **The length** is the end of the last lane that moves something: a lane for what neither side changes, or what Move in dark has in place or catches up, adds none. FX
-  coming, going or still growing count the cue's own fade. A cue already up, held elsewhere, adds nothing of its own. It is how long the outgoing cue is kept, what Move in dark waits for and
+- **The length** is the end of the last lane that moves something: a lane for what neither side changes, or what Move in dark has in place or catches up, adds none. An FX
+  coming, going or still growing counts its own lane, or the cue's fade. A cue already up, held elsewhere, adds nothing of its own. It is how long the outgoing cue is kept, what Move in dark waits for and
   what the run state sends as `transitionDurationMs`. A follow still counts from the GO.
+- **`FX_IN` and `FX_OUT` time each FX the GO brings on or takes off**, on its envelope and not a slot (`TransitionPlan.FxTimes`; `docs/fx-engineering.md`,
+  *The envelope*). A cue whose only lanes are these has a plan too.
+  - An FX goes by its target's lane, found field by field as a slot is: a fixture's own, a group's own, then the kind's, then the cue. One on a
+    selection goes by the first of its targets that has a lane, its own or its group's.
+  - One waiting to start runs at 0, in phase with an FX started at the GO. One with a fixed number of runs counts them from its start instead. If a GO or a stop takes it off before then, it is never seen.
+  - An FX both cues share runs on and has no lane. One still growing or going when a GO cuts a fade goes on from where it stands, by the new cue's lanes.
+  - The envelopes and the crossfade start from one instant (`FadeStart`), so an FX and a light on lanes alike move together.
 - **A stack the playhead's GO lets go of** goes out on the lanes of the cue the GO goes to, joined to its fade: with the
-  cue's own lane where the cue sets the same thing, else on Down, its FX on the kind's Down. Where the GO moves nothing of
+  cue's own lane where the cue sets the same thing, else on Down. Its FX go by `FX_OUT`, and on the Down lane of each FX's own target in each field no `FX_OUT` lane sets. Where the GO moves nothing of
   its own, its cue being up already, the release plays the lanes by itself.
 - **A GO, a GO BACK or a stop part way along** starts from what the stage shows, each part from where its lane had it.
 
@@ -1340,8 +1347,8 @@ Both cues are cooked alone on the running rig (`CookedCues`, the Timeline's rig 
 - **`lengthMs`, `fadeMs`, `curve`, `followMs`**: the whole length, the cue's own fade and curve, and the entry's follow, from the GO.
 - **`kinds`**: all seven, each with its `times` and `own`, whether the cue has a lane for the whole kind. `times` carries a source
   per field (`startFrom`, `timeFrom`, `curveFrom`, `settingsFrom`, `perHeadFrom`, `orderFrom`, `pathFrom`): the lane's target, a null target for the kind's lane, and no
-  source for the cue's own. `FX_IN` and `FX_OUT` list the effects that come and go over the cue's own fade, until their lanes play: `own` is still true for a stored lane, with no source on its `times`.
-  Only those count in `lengthMs`. In neither list is an effect that both cues share and the GO hands on, one that is fired on a delay or an
+  source for the cue's own. `FX_IN` and `FX_OUT` have a row for each target whose lanes an effect goes by, with those effects by name in `fx`.
+  In neither is an effect that both cues share and the GO hands on, which is in the top-level `runsOn`, or one that is fired on a delay or an
   interval, one the cue stomps as it comes, or one whose target the rig lacks. A cue gone to from itself moves none.
 - **`rows`** of a kind: what changes, and every target with a lane of its own (`missing` where the rig has no such target). A group is
   one row while its heads agree on their times and on what they go from and to, as a person reads it, so a

@@ -78,8 +78,6 @@ internal fun Route.routeApiRestCueStackTransition(state: State) {
 private const val COLOUR_STEPS = 16
 private const val MAX_PATHS = 4
 
-private val FX_KINDS = setOf(TransitionKind.FX_IN, TransitionKind.FX_OUT)
-
 /** [show] is null where the stack's project is not the running one. Must be made, and read, inside one transaction. */
 private class TransitionReader(
     private val state: State,
@@ -111,31 +109,25 @@ private class TransitionReader(
                 TransitionKindDto(
                     kind = kind,
                     own = lanes.any { it.kind == kind && it.target == null },
-                    times = if (kind in FX_KINDS) cueTimes() else times.times(kind).toDto(),
-                    steps = if (kind in FX_KINDS) emptyList() else reading?.stepsOf(kind).orEmpty(),
+                    times = times.times(kind).toDto(),
+                    steps = reading?.stepsOf(kind).orEmpty(),
                     rows = when {
-                        kind in FX_KINDS -> emptyList()
-                        reading != null -> reading.rowsOf(kind)
-                        else -> lanes.filter { it.kind == kind && it.target != null }.map { lane ->
+                        reading == null -> lanes.filter { it.kind == kind && it.target != null }.map { lane ->
                             TransitionRowDto(lane.target!!, lane.target.key, own = true, times = times.times(kind, lane.target).toDto())
                         }
+                        kind == TransitionKind.FX_IN -> reading.fxRowsOf(kind, reading.fx.arriving)
+                        kind == TransitionKind.FX_OUT -> reading.fxRowsOf(kind, reading.fx.leaving)
+                        else -> reading.rowsOf(kind)
                     },
-                    fx = when (kind) {
-                        TransitionKind.FX_IN -> reading?.run { fxOf(fx.arriving) }
-                        TransitionKind.FX_OUT -> reading?.run { fxOf(fx.leaving) }
-                        else -> null
-                    }.orEmpty(),
                 )
             },
+            runsOn = reading?.run { fxOf(fx.shared) }.orEmpty(),
             scenery = if (show == null) emptyList() else state.sceneryService.movesOf(stack, from?.id?.value, to.id.value).map {
                 TransitionSceneryDto(it.element.uuid.toString(), it.element.name, sceneryStateObject(it.from), sceneryStateObject(it.to), it.durationMs)
             },
             dark = reading?.dark.orEmpty(),
         )
     }
-
-    /** Effects come and go on the cue's own fade, whatever lanes it has for them. */
-    private fun cueTimes() = TransitionTimesDto(0, fadeMs, curve, SettingsAt.HALF, 0, TransitionPlan.DEFAULT_ORDER, ColourPath.STRAIGHT)
 
     /** What the two cues do on the running [show]'s rig. */
     private inner class Rig(private val show: Show) {
@@ -253,6 +245,24 @@ private class TransitionReader(
                 on = effect.target.targetRef.let { FxTargetsRef.ofOrNull(it.discriminator, it.targetKey) }?.items.orEmpty().joinToString(", ") { nameOf(it) },
             )
         }.distinct()
+
+        /** [effects] by the target whose lanes each goes by, with every target that has a lane of its own. */
+        fun fxRowsOf(kind: TransitionKind, effects: List<FxInstance>): List<TransitionRowDto> {
+            val byTarget = effects.groupBy { reading.effect(it.target.targetRef, kind).target }
+            val own = lanes.filter { it.kind == kind }.mapNotNull { it.target }
+            return (byTarget.keys + own).map { target ->
+                TransitionRowDto(
+                    target = target,
+                    name = nameOf(target),
+                    missing = !fixtures.hasTarget(target),
+                    own = target in own,
+                    times = reading.times(kind, target).toDto(),
+                    fx = fxOf(byTarget[target].orEmpty()),
+                )
+            }
+        }
+
+        private fun nameOf(target: CueTargetDto): String = if (target.type == "group") target.key else nameOf(target.key)
 
         private fun nameOf(target: TargetRef): String = if (target is TargetRef.Group) target.key else nameOf(target.key)
 
@@ -592,6 +602,8 @@ internal data class CueTransitionDto(
     val followMs: Long?,
     /** Every kind, in order. */
     val kinds: List<TransitionKindDto>,
+    /** Effects both cues have, which run through the GO. */
+    val runsOn: List<TransitionFxDto> = emptyList(),
     /** By name. */
     val scenery: List<TransitionSceneryDto>,
     /** Heads that move in the dark after this GO, for a later cue. */
@@ -608,8 +620,6 @@ internal data class TransitionKindDto(
     val steps: List<Int> = emptyList(),
     /** What changes, by group and fixture, and every target with a lane of its own. */
     val rows: List<TransitionRowDto> = emptyList(),
-    /** On `FX_IN` and `FX_OUT`, the effects that come or go. */
-    val fx: List<TransitionFxDto> = emptyList(),
 )
 
 /** When a lane's first head runs, and which lane each field came from: absent for the cue's own. */
@@ -654,6 +664,8 @@ internal data class TransitionRowDto(
     val changes: List<TransitionChangeDto> = emptyList(),
     /** On a group, the heads that do otherwise; on a fixture with a lane of its own, its cells timed apart from it. */
     val rows: List<TransitionRowDto> = emptyList(),
+    /** On `FX_IN` and `FX_OUT`, the effects that come or go by this target's lanes. */
+    val fx: List<TransitionFxDto> = emptyList(),
 )
 
 @Serializable

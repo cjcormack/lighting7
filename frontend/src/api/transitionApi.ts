@@ -19,6 +19,8 @@ export interface CueTransition {
   followMs?: number | null
   /** Every kind, in order. */
   kinds: TransitionKindRead[]
+  /** Effects both cues have, which run through the GO. */
+  runsOn?: TransitionFx[]
   scenery: TransitionSceneryMove[]
   /** Heads that move in the dark after this GO, for a later cue. */
   dark: TransitionDarkMove[]
@@ -33,8 +35,11 @@ export interface TransitionKindRead {
   /** The places in its own roll of the heads that run when the kind does. */
   steps?: number[]
   rows?: TransitionRow[]
-  /** On FX in and FX out, the effects that come or go. */
-  fx?: { name: string; on: string }[]
+}
+
+export interface TransitionFx {
+  name: string
+  on: string
 }
 
 /** A lane a field came from: its target's, or the whole kind's with none. */
@@ -77,6 +82,8 @@ export interface TransitionRow {
   changes?: TransitionChange[]
   /** On a group, the heads that do otherwise; on a fixture with a lane of its own, its cells timed apart from it. */
   rows?: TransitionRow[]
+  /** On FX in and FX out, the effects that come or go by this target's lanes. */
+  fx?: TransitionFx[]
 }
 
 export interface TransitionChange {

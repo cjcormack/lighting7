@@ -10,7 +10,9 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.After
 import org.junit.Test
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
@@ -27,6 +29,9 @@ import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.LookFxDto
 import uk.me.cormack.lighting7.models.LookRowDto
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
+import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.plugins.ProgrammerClearTargetInMessage
 import uk.me.cormack.lighting7.plugins.ProgrammerHandler
 import uk.me.cormack.lighting7.routes.CreateLookRequest
@@ -62,6 +67,12 @@ import kotlin.test.assertTrue
  * head's Look.
  */
 class FxFadeTest : RouteIntegrationTest() {
+
+    /** A fade's loop ends only when its clock reaches the fade's end, and closing the show does not stop it. */
+    @After
+    fun endEveryFade() {
+        manager.crossfadeClock = { System.currentTimeMillis() + 3_600_000 }
+    }
 
     private val manager get() = state.show.cueStackManager
     private val holds get() = manager.holds
@@ -552,6 +563,244 @@ class FxFadeTest : RouteIntegrationTest() {
         assertTrue(one(q2) !== pulse, "and Q2 runs one of its own")
     }
 
+    // ─── FX in and FX out ────────────────────────────────────────────────────────────────────
+
+    private fun lanes(cueId: Int, vararg lanes: TransitionLaneDto) = transaction(state.database) { DaoCue[cueId].transition = lanes.toList() }
+
+    private fun fxIn(startMs: Long? = null, timeMs: Long? = null, target: CueTargetDto? = null) = TransitionLaneDto(TransitionKind.FX_IN, target, startMs, timeMs)
+
+    private fun fxOut(startMs: Long? = null, timeMs: Long? = null, target: CueTargetDto? = null) = TransitionLaneDto(TransitionKind.FX_OUT, target, startMs, timeMs)
+
+    private fun lengthOf(stackId: Int) = manager.runState.runStateFor(state, stackId).transitionDurationMs
+
+    @Test
+    fun `a late FX in waits at nothing, in the phase of one started at the GO`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 3000, looks.sine["hex-1"])
+        lanes(q2, fxIn(startMs = 60_000, timeMs = 1000))
+        val (s, entries) = stack("S", 0, q1, q2)
+        manager.activateEntry(state, s, entries[0])
+        val outgoing = one(q1)
+
+        manager.activateEntry(state, s, entries[1])
+
+        val late = one(q2)
+        assertEquals(3000, outgoing.envelope.durationMs, "no lane out, so the cue's fade")
+        assertEquals(60_000, late.envelope.startMs - outgoing.envelope.startMs, "both from one instant")
+        assertNear(0.0, levelAfter(late, -30_000), "waiting")
+        assertNear(0.5, levelAfter(late, 500), "half way in")
+        assertTrue(late.isRunning && late.startedAtMs < late.envelope.startMs - 30_000, "running since the GO")
+        assertEquals(61_000, lengthOf(s))
+        val elapsed = manager.runState.runStateFor(state, s).fadeElapsedMs
+        assertTrue(assertNotNull(elapsed) < 30_000, "the fade runs from the GO, $elapsed ms in")
+    }
+
+    @Test
+    fun `an early FX out goes before the cue is in`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"], looks.pulse["hex-2"])
+        val q2 = cue("Q2", 3000, looks.sine["hex-1"])
+        lanes(q2, fxOut(timeMs = 0), fxOut(timeMs = 500, target = CueTargetDto("fixture", "hex-2")))
+        val (s, entries) = stack("S", 0, q1, q2)
+        manager.activateEntry(state, s, entries[0])
+
+        manager.activateEntry(state, s, entries[1])
+
+        val leaving = one(q1)
+        assertEquals("hex-2", leaving.target.targetKey, "a time of 0 takes the other off at the GO")
+        assertEquals(500, leaving.envelope.durationMs)
+        assertEquals(1, engine.retireFinishedLeaving(leaving.envelope.startMs + 500))
+        assertEquals(3000, one(q2).envelope.durationMs)
+        assertEquals(3000, lengthOf(s))
+    }
+
+    @Test
+    fun `an effect both cues run has no lane, and one on a group takes the group's`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        LocateTestSupport.seedGroup(state, projectId, "wash", "hex-1", "hex-2")
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 1000, looks.pulse["hex-1"])
+        adHoc(q2, "wash", run = null, type = "group")
+        lanes(q2, fxIn(startMs = 9000), fxIn(startMs = 2000, target = CueTargetDto("group", "wash")))
+        val (s, entries) = stack("S", 0, q1, q2)
+        manager.activateEntry(state, s, entries[0])
+        val pulse = one(q1)
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertFull(pulse, "the shared one runs on")
+        val onGroup = fxOf(q2).single { it !== pulse }
+        assertNear(0.0, levelAfter(onGroup, 0), "from nothing")
+        assertEquals(3000, lengthOf(s), "the kind's lane has nothing to bring on")
+    }
+
+    @Test
+    fun `an effect taken back from a release comes up on its lane, from where it stands`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 1000, looks.pulse["hex-1"])
+        lanes(q2, fxIn(startMs = 60_000, timeMs = 400))
+        val (s, entries) = stack("S", 0, q1, q2)
+        transaction(state.database) { DaoCueStack[s].releaseTime = Duration.ofMinutes(10) }
+        manager.activateEntry(state, s, entries[0])
+        val shared = one(q1)
+        manager.stopStack(state, s)
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertSame(shared, one(q2))
+        assertFalse(shared.leaving)
+        assertEquals(400, shared.envelope.durationMs)
+        assertTrue(levelAfter(shared, 0) in 0.9..1.0, "it stands until its lane starts")
+        assertNear(1.0, levelAfter(shared, 400), "then grows to full")
+    }
+
+    @Test
+    fun `a GO during a late start never shows an effect the next cue does not have, and starts one it has afresh`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 1000, looks.sine["hex-1"], looks.sine["hex-2"])
+        lanes(q2, fxIn(startMs = 60_000))
+        val q3 = cue("Q3", 2000, looks.sine["hex-2"])
+        val (s, entries) = stack("S", 0, q1, q2, q3)
+        manager.activateEntry(state, s, entries[0])
+        manager.activateEntry(state, s, entries[1])
+        val dropped = fxOf(q2).single { it.target.targetKey == "hex-1" }
+        val shared = fxOf(q2).single { it.target.targetKey == "hex-2" }
+
+        manager.activateEntry(state, s, entries[2])
+
+        assertTrue(dropped.leaving)
+        assertNear(0.0, dropped.envelope.from, "never seen")
+        assertSame(shared, one(q3))
+        assertNear(0.0, levelAfter(shared, 0), "from nothing")
+        assertEquals(2000, shared.envelope.durationMs)
+        assertNear(1.0, levelAfter(shared, 2000), "over Q3's own fade")
+    }
+
+    @Test
+    fun `a stop during a late start leaves the effect at nothing`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", 1000, looks.sine["hex-1"])
+        lanes(q1, fxIn(startMs = 60_000))
+        val (s, entries) = stack("S", 0, q1)
+        transaction(state.database) { DaoCueStack[s].releaseTime = Duration.ofMillis(2000) }
+        manager.activateEntry(state, s, entries[0])
+        val late = one(q1)
+
+        manager.stopStack(state, s)
+
+        assertTrue(late.leaving)
+        assertNear(0.0, late.envelope.from, "it never came on")
+        engine.retireFinishedLeaving()
+        assertTrue(fxOf(q1).isEmpty())
+    }
+
+    @Test
+    fun `a snap cue lands its rows at the GO and its effect on its lane, and a GO before that takes it off unseen`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val looks = client.seedLooks()
+        val rowAndSine = client.look("Row and Sine", emptyMap(), listOf("hex-1"), rowOn = "hex-2")
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", null, rowAndSine)
+        lanes(q2, fxIn(startMs = 60_000, timeMs = 500))
+        val q3 = cue("Q3", 1000, looks.pulse["hex-2"])
+        val (s, entries) = stack("S", 0, q1, q2, q3)
+        manager.activateEntry(state, s, entries[0])
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertTrue(fxOf(q1).isEmpty(), "the outgoing effect goes at once")
+        // The crossfade's first tick lands them.
+        runBlocking { withTimeoutOrNull(5_000) { while (engine.cueLayer.fadeWeightOf(q2) < 1.0) delay(5) } }
+        assertEquals(1.0, engine.cueLayer.fadeWeightOf(q2), "its rows are in")
+        val late = one(q2)
+        assertEquals(500, late.envelope.durationMs)
+        assertEquals(60_500, lengthOf(s))
+
+        manager.activateEntry(state, s, entries[2])
+        assertTrue(late.leaving)
+        assertNear(0.0, late.envelope.from, "it never came on")
+    }
+
+    @Test
+    fun `an effect waiting for its lane is never raised by a snap GO, a re-fire or a stop with no release`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", 1000, looks.sine["hex-1"])
+        lanes(q1, fxIn(startMs = 60_000))
+        val q2 = cue("Q2", null, looks.pulse["hex-1"])
+        val (s, entries) = stack("S", 0, q1, q2)
+        val leave = mapOf(
+            "a snap GO" to { manager.activateEntry(state, s, entries[1]) },
+            "a re-fire" to { manager.activateEntry(state, s, entries[0]) },
+            "a stop" to { manager.deactivateStack(s, state) },
+        )
+        for ((how, go) in leave) {
+            manager.activateEntry(state, s, entries[0])
+            val late = one(q1)
+
+            go()
+
+            assertTrue(engine.getFx(late.id) == null, "$how takes it off")
+            assertNear(0.0, late.envelope.at(System.currentTimeMillis()), "$how, unseen")
+            manager.deactivateStack(s, state)
+        }
+
+        manager.activateEntry(state, s, entries[0])
+        holds.takeLooseCue(state, q1)
+        manager.deactivateStack(s, state)
+        assertFull(one(q1), "one a press keeps")
+    }
+
+    @Test
+    fun `a snap GO that takes over an effect still waiting puts it on in full`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", 1000, looks.sine["hex-1"])
+        lanes(q1, fxIn(startMs = 60_000))
+        val q2 = cue("Q2", null, looks.sine["hex-1"])
+        val (s, entries) = stack("S", 0, q1, q2)
+        manager.activateEntry(state, s, entries[0])
+        val late = one(q1)
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertSame(late, one(q2))
+        assertFull(late)
+    }
+
+    @Test
+    fun `a GO that only lands or takes off an effect at once is as long as the stack says, 0`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val empty = cue("Empty", null)
+        val lands = cue("Lands", 3000, looks.pulse["hex-1"])
+        lanes(lands, fxIn(timeMs = 0))
+        val same = cue("Same", 3000, looks.pulse["hex-1"])
+        lanes(same, fxIn(timeMs = 0), fxOut(timeMs = 0))
+        val goes = cue("Goes", 3000)
+        lanes(goes, fxOut(timeMs = 0))
+        val cues = listOf(empty, lands, same, goes)
+        val (s, entries) = stack("S", 0, *cues.toIntArray())
+        manager.activateEntry(state, s, entries[0])
+
+        for ((i, length) in listOf(1 to 0L, 2 to 3000L, 3 to 0L)) {
+            manager.activateEntry(state, s, entries[i])
+            assertEquals(length, lengthOf(s), "entry $i")
+            val told = transaction(state.database) { transitionLength(state, cues[i - 1], cues[i], DaoCueStack[s].moveInDarkSettings) }
+            assertEquals(told, lengthOf(s), "entry $i, as the stack tells it")
+        }
+    }
+
     // ─── Effect runs (stack-timeline plan D7, D8) ────────────────────────────────────────────
 
     /** An immediate ad-hoc dimmer effect on [fixture] in [cueId], in run [run]; answers its row's uuid. */
@@ -566,10 +815,11 @@ class FxFadeTest : RouteIntegrationTest() {
         order: String = "NORMAL",
         wings: Int = 1,
         start: String? = null,
+        type: String = "fixture",
     ): UUID = transaction(state.database) {
         DaoCueAdHocFxEntity.new {
             cue = DaoCue[cueId]
-            targetType = "fixture"; targetKey = fixture
+            targetType = type; targetKey = fixture
             fxType = "Wave"; family = "intensity"; attribute = "dimmer"
             cycle = division; blendMode = "OVERRIDE"; this.order = order
             parameters = PULSE_WAVE
