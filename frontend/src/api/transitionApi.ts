@@ -1,6 +1,6 @@
 import type { EasingCurve } from '@/lib/easing'
 import type { CueTarget, TransitionKind } from './cuesApi'
-import type { SceneryState } from './sceneryApi'
+import type { PreviewScenery, SceneryState } from './sceneryApi'
 
 /** `GET …/cue-stacks/{sid}/transition`: what a GO to one entry does and when, in ms after the GO. */
 export interface CueTransition {
@@ -123,4 +123,26 @@ export interface TransitionDarkMove {
   forLabel: string
   /** A follow fires that cue before the heads are there, so its GO lands them. */
   tooQuick?: boolean
+}
+
+/** `GET …/cue-stacks/{sid}/transition/frames`: the stage through a GO, `frameCount` frames evenly over `lengthMs`, without its effects. */
+export interface TransitionFrames {
+  stackId: number
+  entryId: number
+  fromEntryId?: number | null
+  lengthMs: number
+  frameCount: number
+  /** The channels that hold one level throughout. */
+  still: { universe: number; channel: number; value: number }[]
+  moving: { universe: number; channel: number }[]
+  /** Base64: frame after frame, a byte for each of `moving`. */
+  levels: string
+  /** Each move from the GO, over its own time. */
+  scenery: PreviewScenery[]
+}
+
+export interface PlayTransitionResponse {
+  stackId: number
+  entryId: number
+  fromEntryId?: number | null
 }

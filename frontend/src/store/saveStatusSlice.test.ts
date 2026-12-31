@@ -183,6 +183,11 @@ describe('per-cue tracking', () => {
 })
 
 describe('NON_SAVE_ENDPOINTS', () => {
+  it('counts a transition tried out on the rig as no save', () => {
+    const played = run(lifecycle('pending', { endpointName: 'playCueTransition' }), lifecycle('fulfilled', { endpointName: 'playCueTransition' }))
+    expect(played).toEqual({ pending: 0, savedTick: 0, byCue: {} })
+  })
+
   it('only names endpoints that actually exist', async () => {
     // A renamed or deleted endpoint would leave a stale entry here — harmless-looking, but it
     // means the *real* endpoint of that name silently starts counting as a save, so a GO would

@@ -15,6 +15,8 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-TRANSITION-PLAY`](#fu-manual-transition-play) | *Play on the rig* shows the transition a GO plays, as often as it is pressed, with no confetti, no follow and nothing in the run report | [Cue transitions](cue-transitions-plan.md) S9, 2026-12-31 |
+| [`FU-MANUAL-TRANSITION-FRAMES`](#fu-manual-transition-frames) | on the show laptop the Stage view follows the playhead through a long cue without lagging, and shows what the rig does | [Cue transitions](cue-transitions-plan.md) S9, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-ORDER`](#fu-manual-transition-order) | a wash rolls on from the centre, and blue goes to amber round through red with no grey | [Cue transitions](cue-transitions-plan.md) S6, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-EDIT`](#fu-manual-transition-edit) | on a touch screen a bar and each of its ends can be taken with a finger, and the next GO plays the lane where it was put | [Cue transitions](cue-transitions-plan.md) S5, 2026-12-31 |
 | [`FU-MANUAL-TRANSITION-TAB`](#fu-manual-transition-tab) | the Transition tab of a real cue shows what the eye sees on its GO | [Cue transitions](cue-transitions-plan.md) S4, 2026-12-30 |
@@ -206,6 +208,43 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-TRANSITION-PLAY`
+
+**What it proves**: a transition can be tried on the rig outside the show, safely.
+
+**Why it is here**: the tests drive a mock rig and an armed cannon that never fires; only the hall has both.
+
+**Test**, unlocked, the show stopped, with a cue that has lanes, a follow and a confetti event, and nobody near the cannon, left disarmed:
+
+1. In its *Transition* tab press **Play on the rig**. The stage snaps to the cue above, waits half a second, and goes; the playhead crosses
+   with it. The follow does not fire, and the desk says nothing of the event.
+2. Press it three times quickly. It starts again each time, and goes once.
+3. Play another cue's transition further down the stack, then this one again. It names that cue and asks first. While it plays, start the show: the show's GO wins, and
+   the transition does not come after it. Stop the show.
+4. **Lock the show and press it:** it asks to unlock. **Start the show and press it:** it is refused, and nothing on stage moves.
+5. Stop the show. The run report has only the GOs of the show.
+
+10 minutes.
+
+---
+
+## `FU-MANUAL-TRANSITION-FRAMES`
+
+**What it proves**: the Stage view can be scrubbed through a real cue on the machine the show is edited on.
+
+**Why it is here**: the tests compare the frames with the stage's levels; only the laptop shows whether the whole rig draws fast enough.
+
+**Test**, on the laptop, with a cue of 8 s or more that changes most of the rig and moves the tabs, the show running on the desk:
+
+1. Open its *Transition* tab beside the Stage view and press **Show on stage**. The Stage view goes to the cue above, and the rig does nothing.
+2. **Drag the playhead across and back.** Beams, colours, heads and tabs keep up with it, with no request a frame in the browser's network list.
+3. Press **Play**, then compare with the rig on the real **GO**. They match, but for running FX, which the tab says it does not draw.
+4. Close the tab. The Stage view shows the cue as it settles.
+
+10 minutes.
 
 ---
 

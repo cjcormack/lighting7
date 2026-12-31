@@ -140,6 +140,8 @@ class SceneryService(private val state: State) {
     private val loose = HashMap<Int, Long>()
     /** GOs no recompute has read yet: the cue each track went to, keyed as [liveCues] keys them. */
     private val pendingGos = HashMap<Int, Int>()
+    /** Stacks whose last GO or stop, not read yet by a recompute, puts scenery in place at once. */
+    private val pendingSnaps = HashSet<Int>()
 
     /** One stack's live entry, the cue it names, and the GO's sequence number. */
     private data class Go(val entryId: Int, val cueId: Int, val seq: Long)
@@ -190,6 +192,7 @@ class SceneryService(private val state: State) {
                 goes.clear()
                 loose.clear()
                 pendingGos.clear()
+                pendingSnaps.clear()
                 entries = emptyMap()
                 staged = emptyMap()
             }
@@ -224,12 +227,13 @@ class SceneryService(private val state: State) {
     /**
      * A stack GO to [entryId] — `CueStackManager.activateEntry`, by every path that fires one. The
      * stack tracks down its entry list to this entry (cue model plan §3.4), even when the GO only
-     * moved between two entries of one cue.
+     * moved between two entries of one cue. [snaps] puts what it moves in place at once.
      */
-    fun onEntryLive(stackId: Int, entryId: Int, cueId: Int) {
+    fun onEntryLive(stackId: Int, entryId: Int, cueId: Int, snaps: Boolean = false) {
         synchronized(lock) {
             goes[stackId] = Go(entryId, cueId, ++seq)
             pendingGos[stackId] = cueId
+            noteSnap(stackId, snaps)
         }
         recompute()
     }
@@ -252,13 +256,19 @@ class SceneryService(private val state: State) {
         recompute()
     }
 
-    /** `CueStackManager.deactivateStack`: the stack's set and cues let go. */
-    fun onStackStopped(stackId: Int) {
+    /** `CueStackManager.deactivateStack`: the stack's set and cues let go, at once where it [snaps]. */
+    fun onStackStopped(stackId: Int, snaps: Boolean = false) {
         synchronized(lock) {
             goes.remove(stackId)
             pendingGos.remove(stackId)
+            noteSnap(stackId, snaps)
         }
         recompute()
+    }
+
+    /** Under [lock]. */
+    private fun noteSnap(stackId: Int, snaps: Boolean) {
+        if (snaps) pendingSnaps += stackId else pendingSnaps -= stackId
     }
 
     /** The programmer went blind or came back: its Looks and its scenery leave or rejoin the stage. */
@@ -324,11 +334,14 @@ class SceneryService(private val state: State) {
 
     private fun recomputeNow() {
         try {
+            val snaps: Set<Int>
             val (live, gos, keep) = synchronized(lock) {
                 val live = liveCues()
                 // A stack stopped, or let go of an applied cue, since its GO has nothing left to move.
                 val gos = pendingGos.filter { (key, cueId) -> live[key]?.cueId == cueId }
                 pendingGos.clear()
+                snaps = pendingSnaps.toSet()
+                pendingSnaps.clear()
                 Triple(live, gos, entries.keys + staged.keys)
             }
             val (overlay, releases) = state.programmerScenery.readForResolve(takeReleases = true)
@@ -348,7 +361,7 @@ class SceneryService(private val state: State) {
                 val carried = if (sameProject) entries else emptyMap()
                 val next = LinkedHashMap<UUID, Entry>()
                 for (r in liveResolved.values.sortedBy { it.element.name.lowercase() }) {
-                    val entry = transition(r, carried[r.element.uuid], fallback = null, input, gos, released[r.element.id], now)
+                    val entry = transition(r, carried[r.element.uuid], fallback = null, input, gos, released[r.element.id], now, snaps)
                     // An element only the programmer ever held, let go and landed back on its base,
                     // leaves the frame: absent and at its base draw the same.
                     if (r.element.id !in input.controlled && entry.state == r.element.base && landed(entry, now)) continue
@@ -385,16 +398,20 @@ class SceneryService(private val state: State) {
         gos: Map<Int, Int>,
         releasedFadeMs: Long?,
         now: Long,
+        snaps: Set<Int> = emptySet(),
     ): Entry {
         val source = input.holder(SceneryResolver.holderOf(r))
-        if (prev != null && prev.state == r.state) return prev.copy(elementName = r.element.name, source = source)
+        if (prev != null && prev.state == r.state) {
+            val lands = r.sources.values.any { isSnapped(it, snaps) } && !landed(prev, now)
+            return prev.copy(elementName = r.element.name, source = source, durationMs = if (lands) 0 else prev.durationMs)
+        }
         val origin = prev ?: fallback
         val was = origin?.state ?: r.element.base
         return Entry(
             r.element.uuid, r.element.name, r.state,
             from = origin?.let { displayedAt(it, now) } ?: was,
             startedAtMs = now,
-            durationMs = if (was == r.state) 0 else durationFor(r, was, gos, releasedFadeMs),
+            durationMs = if (was == r.state) 0 else durationFor(r, was, gos, releasedFadeMs, snaps),
             source = source,
         )
     }
@@ -423,17 +440,34 @@ class SceneryService(private val state: State) {
         }
         val input = load(live, state.programmerScenery.readForResolve(takeReleases = false).first, current.keys) ?: return emptyList()
         val now = System.currentTimeMillis()
-        // The GO lands under the pads and whatever the programmer holds live; blind holds nothing live.
-        val resolved = SceneryResolver.resolve(
-            input.elements, input.stacks, input.lookScenery, input.liveLookIds(),
-            if (input.blind) emptyList() else input.held,
-        )
-        return resolved.values.sortedBy { it.element.name.lowercase() }.map { r ->
+        return onStage(input).values.sortedBy { it.element.name.lowercase() }.map { r ->
             val prev = current[r.element.uuid]
             val was = prev?.state ?: r.element.base
             val from = prev?.let { displayedAt(it, now) } ?: was
             val duration = if (was == r.state) 0 else durationFor(r, was, mapOf(trackKey to cueId))
             PreviewEntry(r.element.uuid, r.state, from, duration)
+        }
+    }
+
+    /** [input] as the stage shows it: a GO lands under the pads and whatever the programmer holds live; blind holds nothing live. */
+    private fun onStage(input: Input): Map<Int, SceneryResolver.Resolved> = SceneryResolver.resolve(
+        input.elements, input.stacks, input.lookScenery, input.liveLookIds(),
+        if (input.blind) emptyList() else input.held,
+    )
+
+    /**
+     * The whole stage's scenery going to [entryId] of [stackId] from [fromEntryId], or from the stack stopped, whatever
+     * the stack is really on: each element with where it starts and the time the GO would move it over.
+     */
+    fun previewTransition(stackId: Int, fromEntryId: Int?, fromCueId: Int?, entryId: Int, cueId: Int): List<PreviewEntry> {
+        val (others, keep, at) = synchronized(lock) { Triple(liveCues() - stackId, entries.keys, seq + 1) }
+        val overlay = state.programmerScenery.readForResolve(takeReleases = false).first
+        fun with(track: Track?) = load(if (track == null) others else others + (stackId to track), overlay, keep)?.let(::onStage)
+        val before = with(if (fromEntryId == null || fromCueId == null) null else Track.Stack(stackId, fromEntryId, fromCueId, at)).orEmpty()
+        val after = with(Track.Stack(stackId, entryId, cueId, at)).orEmpty()
+        return after.values.sortedBy { it.element.name.lowercase() }.map { r ->
+            val was = before[r.element.id]?.state ?: r.element.base
+            PreviewEntry(r.element.uuid, r.state, was, if (was == r.state) 0 else durationFor(r, was, mapOf(stackId to cueId)))
         }
     }
 
@@ -682,12 +716,15 @@ class SceneryService(private val state: State) {
          * 4. anything else — a programmer move with no fade, a pressed Look, an edit, a stack
          *    stopping, GO TO landing an earlier cue's change — takes the piece's `travelS` scaled by
          *    the share of its travel moved ([travelMs]); a piece with none snaps.
+         *
+         * What a stack in [snaps] moves, or lets fall to its base, takes no time.
          */
         fun durationFor(
             r: SceneryResolver.Resolved,
             previous: ElementStates,
             gos: Map<Int, Int>,
             releasedFadeMs: Long? = null,
+            snaps: Set<Int> = emptySet(),
         ): Long {
             val changed = buildSet {
                 if (r.state.visible != previous.visible) add("visible")
@@ -697,12 +734,21 @@ class SceneryService(private val state: State) {
             return changed.maxOfOrNull { key ->
                 val src = r.sources[key]
                 when {
+                    isSnapped(src, snaps) -> 0L
                     src is SceneryResolver.Source.CueRow && gos[src.stackId] == src.cueId -> src.transitionMs
                     src is SceneryResolver.Source.Programmer ->
                         src.fadeMs?.takeIf { it > 0 } ?: travelMs(r.element, key, previous, r.state)
                     else -> releasedFadeMs?.takeIf { it > 0 } ?: travelMs(r.element, key, previous, r.state)
                 }
             } ?: 0L
+        }
+
+        private fun isSnapped(source: SceneryResolver.Source?, snaps: Set<Int>): Boolean = when (source) {
+            is SceneryResolver.Source.StackSet -> source.stackId in snaps
+            is SceneryResolver.Source.CueRow -> source.stackId in snaps
+            is SceneryResolver.Source.CueLook -> source.stackId in snaps
+            SceneryResolver.Source.Base, null -> snaps.isNotEmpty()
+            else -> false
         }
 
         /**

@@ -3,13 +3,16 @@ package uk.me.cormack.lighting7.routes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fx.CueAssignmentLayer
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.AttributeChannelWriter
 import uk.me.cormack.lighting7.fx.CueApplyData
+import uk.me.cormack.lighting7.fx.CueHolds
 import uk.me.cormack.lighting7.fx.buildCueApplyData
 import uk.me.cormack.lighting7.fx.buildCombinedCueLayerRows
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.sceneryStateObject
+import uk.me.cormack.lighting7.show.Show
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.fx.cueDerivedPriority
 import uk.me.cormack.lighting7.fx.ownReplaceGroup
@@ -82,7 +85,6 @@ data class PreviewSceneryDto(
  * Throws [IllegalArgumentException] when a named entry isn't in the stack, or is a marker.
  */
 internal fun previewCueLook(state: State, stackId: Int, requestedEntryId: Int?): PreviewCueResponse? {
-    val engine = state.show.fxEngine
     val holds = state.show.cueStackManager.holds
     val entryId = requestedEntryId
         ?: state.show.cueStackManager.runState.effectiveNext(state, stackId)?.entryId
@@ -94,15 +96,12 @@ internal fun previewCueLook(state: State, stackId: Int, requestedEntryId: Int?):
             ?: throw IllegalArgumentException("Entry $entryId is not in stack $stackId")
         val cue = entry.cue
             ?: throw IllegalArgumentException("Entry $entryId is a marker, which cannot be previewed")
-        // At the priority the GO would give it: this entry's hold beside any the cue already has.
-        val placed = buildCueApplyData(cue, entry)
-        val data = holds.priorityOf(cue.id.value)?.let { placed.copy(livePriority = maxOf(it, cueDerivedPriority(placed, holds.ranks))) } ?: placed
-        data to entry.stack.replacesShow
+        placedAtGo(holds, cue, entry) to entry.stack.replacesShow
     }
     // What the GO leaves alone: every published cue but the ones only this stack holds — a cue
     // another stack or a loose press keeps live stays on stage through the GO (cue model plan D3) —
     // and the previewed cue's own published rows, which its incoming ones stand in for.
-    val retained = engine.cueLayer.assignmentsExcludingCues(holds.cuesHeldOnlyBy(stackId) + applyData.cueId)
+    val retained = rowsStaying(state.show, holds.cuesHeldOnlyBy(stackId) + applyData.cueId)
     // A replacing stack's GO lands its rows in its group (busk-stack plan D7), as the hold would stamp them.
     val replaceGroup = if (replaces) stackId else holds.snapshot().firstOrNull { it.cueId == applyData.cueId }?.replaceGroup
     return composePreview(state, applyData, retained, replaceGroup) {
@@ -111,22 +110,39 @@ internal fun previewCueLook(state: State, stackId: Int, requestedEntryId: Int?):
 }
 
 /**
+ * The published rows a GO or a press leaves on stage, [excluded]'s aside. A cue nothing holds is only fading out, so
+ * it is not among them.
+ */
+internal fun rowsStaying(show: Show, excluded: Set<Int>): List<CueAssignmentResolver.Assignment> =
+    show.fxEngine.cueLayer.assignmentsExcludingCues(excluded).filter {
+        CueAssignmentLayer.cueIdOf(it.cueId) == null || show.cueStackManager.holds.isHeld(it.cueId)
+    }
+
+/**
+ * [cue] at the priority a GO onto [entry] would give it: that entry's hold beside any the cue already has.
+ * Must run inside a transaction.
+ */
+internal fun placedAtGo(holds: CueHolds, cue: DaoCue, entry: DaoCueStackEntry): CueApplyData {
+    val placed = buildCueApplyData(cue, entry)
+    return holds.priorityOf(cue.id.value)?.let { placed.copy(livePriority = maxOf(it, cueDerivedPriority(placed, holds.ranks))) } ?: placed
+}
+
+/**
  * Compose cue [cueId] as stored, as a loose press would land it on its first hold (show-cue-editing
  * plan §3.7): above every stack and every earlier press, with no stack's context — a cue in no stack,
  * or one opened from none, has no entry for [previewCueLook] to name. Nothing is released by a press,
- * so every published cue is retained but the cue's own rows. A press of a cue already held only
+ * so every held cue is retained but the cue's own rows. A press of a cue already held only
  * restamps it and keeps its published rows (*Edited since GO*, *Update stage*); this draws the stored
  * edit, which is what *Cue in edit* wants. Throws [IllegalArgumentException] for a cue that does not
  * exist.
  */
 internal fun previewLooseCue(state: State, cueId: Int): PreviewCueResponse {
-    val engine = state.show.fxEngine
     val holds = state.show.cueStackManager.holds
     val applyData = transaction(state.database) {
         val cue = DaoCue.findById(cueId) ?: throw IllegalArgumentException("Cue $cueId not found")
         buildCueApplyData(cue, null).copy(livePriority = holds.nextLoosePriority())
     }
-    val retained = engine.cueLayer.assignmentsExcludingCues(setOf(cueId))
+    val retained = rowsStaying(state.show, setOf(cueId))
     // A press keeps a cue a replacing stack holds replacing, in its own group (busk-stack plan D7).
     val replaceGroup = holds.snapshot().firstOrNull { it.cueId == cueId }?.replaceGroup?.let { ownReplaceGroup(cueId) }
     return composePreview(state, applyData, retained, replaceGroup) { state.sceneryService.previewLoose(cueId) }
@@ -186,8 +202,9 @@ private fun composePreview(
         cueId = cueId,
         channels = channels.values.sortedWith(compareBy({ it.universe }, { it.channel })),
         skipped = skipped.sorted(),
-        scenery = scenery().map {
-            PreviewSceneryDto(it.elementUuid.toString(), sceneryStateObject(it.state), sceneryStateObject(it.from), it.durationMs)
-        },
+        scenery = scenery().map { it.toDto() },
     )
 }
+
+internal fun SceneryService.PreviewEntry.toDto() =
+    PreviewSceneryDto(elementUuid.toString(), sceneryStateObject(state), sceneryStateObject(from), durationMs)

@@ -166,8 +166,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | [#657](https://github.com/cjcormack/lighting7/pull/657) | dfe90a5d |
 | 6 | Order and colour path | in review | `t3/cue-transitions-session-6-order-and` | [#658](https://github.com/cjcormack/lighting7/pull/658) | 8f7a7270 |
 | 7 | FX in and FX out | in review | `t3/cue-transitions-session-7-fx-in-and-fx` | [#659](https://github.com/cjcormack/lighting7/pull/659) | 16a3b6b4 |
-| 8 | Shapes, copying and Claude's tools | in review | `t3/cue-transitions-session-8-shapes-copying` | | |
-| 9 | Scrub and Play on the rig | planned | | | |
+| 8 | Shapes, copying and Claude's tools | in review | `t3/cue-transitions-session-8-shapes-copying` | [#660](https://github.com/cjcormack/lighting7/pull/660) | 3727d6ea |
+| 9 | Scrub and Play on the rig | in review | `t3/cue-transitions-session-9-scrub-and-play` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -398,9 +398,9 @@ those steps the lanes' times.
 
 ### Session 9 — Scrub and Play on the rig
 
-- **Frames (D12):** `GET …/transition/frames?entryId=&fromEntryId=`: `composePreview` run at up to 121 instants
-  of the transition's length over `TransitionPlan`, answered as the channels that change and one byte per
-  channel per frame. The tab fetches it once per edit, so scrubbing and *Play* in the tab cost no request
+- **Frames (D12):** `GET …/transition/frames?entryId=&fromEntryId=`: `composePreview`'s composition run at up to 121 instants
+  of the transition's length over `TransitionPlan`, answered as the channels that hold, those that change, and one byte per
+  changing channel per frame. The tab fetches it once per edit while *Show on stage* is lit, so scrubbing and *Play* in the tab cost no request
   a frame. Scenery is placed by its own time. FX are not drawn, as in the previews now, and the tab says
   so while the source is lit.
 - **The `edit` vis source** takes the playhead's frame while the tab is open, through
@@ -411,8 +411,8 @@ those steps the lanes' times.
   project's show is started, whatever the run's type; 409 `WOULD_TAKE_OFF` naming the cue unless `confirm`,
   when the stack is live on neither cue. A press while one is playing starts it again. A real GO on the stack
   wins and ends it. The tab refuses it under the lock.
-- **Security:** the route is an operator's, as a GO is, and remote sessions follow the same policy switch as a
-  GO's (`docs/mcp-engineering.md`).
+- **Security:** the route is an operator's, as a GO is. A GO has no remote policy switch, so neither has this, and it
+  fires nothing.
 - **Tests:** frames equal the stage at the same instants for a transition with every kind of lane but FX;
   play fires no event (a pyro trigger among them) and no follow, each refusal, the restart, a GO during it,
   a cue deleted during it; Vitest for scrub, source hand-over and the buttons.

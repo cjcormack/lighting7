@@ -50,6 +50,8 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
     routeApiRestCueStackTimelineRig(state)
     routeApiRestCueStackMoveInDark(state)
     routeApiRestCueStackTransition(state)
+    routeApiRestCueTransitionFrames(state)
+    routeApiRestCueTransitionPlay(state)
 
     // GET /{projectId}/cue-stacks - List stacks + separators in show order, with cues + active cue info
     get<ProjectCueStacksResource> { resource ->

@@ -84,12 +84,12 @@ private val CHANGE_ID = Regex("[A-Za-z0-9_-]{8,64}")
 private val PROJECT_PATH = Regex("^/api/rest/projects/(\\d+)(/|$)")
 
 /**
- * A GO, a stop or a standby, whose call never waits for the undo history to load: the show's, a
+ * A GO, a stop, a standby or a transition tried out, whose call never waits for the undo history to load: the show's, a
  * stack's, a cue's alone, or a busk pad's, which may be any of them, and *Release all pads*.
  */
 private val PLAYBACK_PATH = Regex(
     "/projects/[^/]+/(show/(activate|deactivate|advance|go-to)" +
-        "|cue-stacks/[^/]+/(activate|deactivate|advance|go-to|standby)" +
+        "|cue-stacks/[^/]+/(activate|deactivate|advance|go-to|standby|transition/play)" +
         "|cues/[^/]+/(apply|stop)" +
         "|busk/pads/([^/]+/press|release-all))/?$",
 )

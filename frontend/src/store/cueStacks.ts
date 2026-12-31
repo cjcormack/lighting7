@@ -26,7 +26,7 @@ import type {
   StackMoveInDarkPlan,
 } from '../api/cueStacksApi'
 import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite, TransitionEditOp } from '../api/stackTimelineApi'
-import type { CueTransition } from '../api/transitionApi'
+import type { CueTransition, PlayTransitionResponse, TransitionFrames } from '../api/transitionApi'
 import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
 export type { CueType, StackType } from '../api/cueStacksApi'
@@ -43,6 +43,12 @@ export type TimelineEditAnswer = TimelineEditResponse & {
   /** The desk saved the edit but could not send its answer again: `changed` is the cues it named, and the rest is empty. */
   lost?: true
 }
+
+/** What a transition is drawn from: any cue, Look, palette, stack or rig change may move either end of it. */
+const TRANSITION_TAGS = [
+  'Cue', 'CueRows', 'CueList', 'CueStackList', 'CueStackRows', 'Look', 'LookRows', 'LookList', 'PaletteRows', 'PaletteList',
+  'StageElement', 'Fixture', 'GroupList', 'Patch', 'PatchDerived',
+] as const
 
 /** Each stack's latest rig column write: only its answer lands in the cache, not an earlier one's. */
 const rigColumnWrites = new Map<number, number>()
@@ -249,10 +255,28 @@ export const cueStacksApi = restApi.injectEndpoints({
         params: { entryId, ...(fromEntryId == null ? {} : { fromEntryId }) },
       }),
       transformResponse: withRevision<CueTransition>,
-      providesTags: [
-        'Cue', 'CueRows', 'CueList', 'CueStackList', 'CueStackRows', 'Look', 'LookRows', 'LookList', 'PaletteRows', 'PaletteList',
-        'StageElement', 'Fixture', 'GroupList', 'Patch', 'PatchDerived',
-      ],
+      providesTags: [...TRANSITION_TAGS],
+    }),
+
+    /** The stage at each moment of [cueTransition], for this window's Stage view: one read an edit, however the playhead moves. */
+    cueTransitionFrames: build.query<TransitionFrames, { projectId: number; stackId: number; entryId: number; fromEntryId?: number | null }>({
+      query: ({ projectId, stackId, entryId, fromEntryId }) => ({
+        url: `projects/${projectId}/cue-stacks/${stackId}/transition/frames`,
+        params: { entryId, ...(fromEntryId == null ? {} : { fromEntryId }) },
+      }),
+      providesTags: [...TRANSITION_TAGS],
+    }),
+
+    /**
+     * *Play on the rig*: the desk snaps to the cue it goes from, then runs the real transition, with no events and no
+     * follow. Refused with `RUN_UNDER_WAY`, and with `WOULD_TAKE_OFF` until [confirm].
+     */
+    playCueTransition: build.mutation<PlayTransitionResponse, { projectId: number; stackId: number; entryId: number; fromEntryId?: number | null; confirm?: boolean }>({
+      query: ({ projectId, stackId, ...body }) => ({
+        url: `projects/${projectId}/cue-stacks/${stackId}/transition/play`,
+        method: 'POST',
+        body,
+      }),
     }),
 
     /**
@@ -741,6 +765,8 @@ export const {
   useCueStackTimelineRigQuery,
   useCueStackMoveInDarkQuery,
   useCueTransitionQuery,
+  useCueTransitionFramesQuery,
+  usePlayCueTransitionMutation,
   useEditCueStackTimelineMutation,
   useCheckCueStackTimelineEditMutation,
   usePreviewLooseCueQuery,

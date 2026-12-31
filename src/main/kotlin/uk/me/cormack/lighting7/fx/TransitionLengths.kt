@@ -64,10 +64,10 @@ internal fun transitionLength(state: State, from: Int?, to: Int, moveInDark: Mov
     return TransitionPlan.read(cue.transition, cue.fadeDurationMs ?: 0L, cue.fadeCurve, change, TransitionPlan.Rig.of(state.show.fixtures), cue.transitionSeed).lengthMs
 }
 
-/** The entry a GO down the list reaches the one at [index] from: the last where the stack [loop]s, null from nothing. */
+/** The entry a GO down the list reaches the one at [index] from: the last where the stack [loop]s, null from nothing, as a cue alone in its stack is. */
 internal fun entryAbove(ordered: List<CueEntryRef>, index: Int, loop: Boolean): CueEntryRef? = when {
     index > 0 -> ordered[index - 1]
-    loop -> ordered.last()
+    loop && ordered.size > 1 -> ordered.last()
     else -> null
 }
 
@@ -135,4 +135,18 @@ internal class CookedCues(private val state: State, cueIds: Set<Int>, private va
         leavingFx = fx.leaving.map { it.target.targetRef },
         landed = landed(from, to).flatMapTo(HashSet()) { (head, attributes) -> attributes.map { head to it } },
     )
+}
+
+/**
+ * The heads these effects light going from the cue [from] to [to], for a strobe's step, none of them running. Each
+ * cue's are at its own priority.
+ */
+internal fun FxChange.lights(engine: FxEngine, from: Int?, to: Int, fromPriority: Int = 0, toPriority: Int = 0): LevelFx {
+    fun on(effects: List<FxInstance>, cueId: Int?, priority: Int, before: Boolean, after: Boolean, head: String, attribute: String) =
+        effects.filter { engine.covers(it, head, attribute) }.map { LevelFx.Light(cueId!!, priority, before, after) }
+    return LevelFx { head, attribute ->
+        on(leaving, from, fromPriority, before = true, after = false, head, attribute) +
+            on(arriving, to, toPriority, before = false, after = true, head, attribute) +
+            on(shared, to, toPriority, before = true, after = true, head, attribute)
+    }
 }

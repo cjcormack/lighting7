@@ -21,6 +21,7 @@ export const NON_SAVE_ENDPOINTS: ReadonlySet<string> = new Set([
   'deactivateCueStack',
   'advanceCueStack',
   'setCueStackStandby',
+  'playCueTransition',
   'goToStack',
   'activateProgram',
   'deactivateProgram',

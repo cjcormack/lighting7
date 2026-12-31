@@ -186,6 +186,11 @@ limits are Next GO's: Tier 4 only (FX are not drawn), assertions only, no progra
 the show on the rig does not hold empties the source and the stage shows output. The View menu's
 status line says which case it is (`useEditCueStatus`).
 
+**With the entry's Transition tab open in this window, it draws the moment under the playhead**: the tab reads the
+desk's frames of the whole GO once (`GET …/transition/frames`) and puts them, with where its playhead is, in
+`lib/transition/stagePlayhead.ts`, a store outside React. The source pushes a frame's channels only when the frame changes, and
+holds each piece of scenery where its own move has it. When the tab goes, the settled cue is drawn again.
+
 **It refetches after an edit, which Next GO does not.** `cueListChanged` names no cue, so every one
 asks again. A `cuesRecomposed` whose `cueIds` hold the cue asks again too, because a Look or palette
 under it has changed. Both are debounced at 300 ms (`EDIT_REFETCH_DEBOUNCE_MS`), so the frames of one

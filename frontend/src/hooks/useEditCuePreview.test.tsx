@@ -41,6 +41,8 @@ import { restApi } from '../store/restApi'
 import { resetVisSourceStore, showCueOnStage } from './useVisSource'
 import { EDIT_REFETCH_DEBOUNCE_MS, useEditCueSourceState, useEditCueStatus } from './useEditCuePreview'
 import { StageChannelSourceProvider } from './useChannelSource'
+import { transitionFrames } from '@/test/transition'
+import { dropStagePlayhead, putStagePlayhead } from '@/lib/transition/stagePlayhead'
 
 const CUES = [
   { id: 11, entryId: 110, name: 'Preset', cueNumber: '1', cueNumberAuto: false },
@@ -115,6 +117,36 @@ describe('the cue in edit vis source', () => {
     await waitFor(() => expect(result.current.source?.holds('0:2')).toBe(true))
     expect(requests('/cues/40/preview')).toHaveLength(1)
     expect(requests('/cue-stacks/7/preview')).toHaveLength(0)
+  })
+
+  it('draws the playhead’s moment while the entry’s Transition tab is open, and the settled cue again after', async () => {
+    showCueOnStage({ kind: 'entry', entryId: 170 })
+    const { result } = renderHook(() => ({ ...useEditCueSourceState(true), status: useEditCueStatus(true) }), { wrapper })
+    const level = (key: string) => result.current.source!.getByKey(key)
+    await waitFor(() => expect(result.current.source?.holds('0:1')).toBe(true))
+    const settled = result.current.scenery
+
+    const tab = {}
+    const frames = transitionFrames({ entryId: 170, scenery: [{ elementUuid: 'tabs', from: { open: 0 }, state: { open: 1 }, durationMs: 7_000 }] })
+    act(() => putStagePlayhead(tab, { entryId: 170, frames, atMs: 0 }))
+    expect([level('0:1'), level('0:2'), level('0:9')]).toEqual([51, 255, 77])
+    expect(result.current.scenery!.entries.tabs.state.open).toBe(0)
+    act(() => putStagePlayhead(tab, { entryId: 170, frames, atMs: 3_500 }))
+    expect([level('0:1'), level('0:2')]).toEqual([128, 127])
+    expect(result.current.scenery!.entries.tabs.state.open).toBeCloseTo(0.5, 1)
+    expect(result.current.status).toMatch(/^Showing the way into Q7 · Storm at the playhead/)
+    const held = result.current.scenery
+    act(() => putStagePlayhead(tab, { entryId: 170, frames, atMs: 3_501 }))
+    expect(result.current.scenery).toBe(held)
+
+    act(() => putStagePlayhead({}, { entryId: 110, frames: transitionFrames({ entryId: 110 }), atMs: 0 }))
+    expect(level('0:1')).toBe(200)
+    act(() => dropStagePlayhead(tab))
+    expect(level('0:1')).toBe(200)
+    expect(result.current.source!.holds('0:9')).toBe(false)
+    expect(result.current.scenery).toBe(settled)
+    expect(requests('/transition')).toHaveLength(0)
+    expect(writes).toEqual([])
   })
 
   it('names the cue it is showing, and says when the show on the rig lacks it', async () => {

@@ -56,7 +56,9 @@ import { selectStackRunner, type runnerSlice } from '@/store/runnerSlice'
 import { useStageElementListQuery } from '@/store/stageElements'
 import { useRefusedEditKeys } from './editorIsolation'
 import { laneName, LaneReadOut, TransitionLaneFields } from './TransitionLaneFields'
+import { TransitionPlayback } from './TransitionPlayback'
 import { TransitionShapes } from './TransitionShapes'
+import { useStageFrames, useStagePlayhead } from './useStagePlayhead'
 import { useTransitionEdits } from './useTransitionEdits'
 
 /** Why the tab takes no edit, and what lifts it. */
@@ -76,7 +78,7 @@ interface EditGate {
  * A bar is solid where a lane of exactly that sets its times, and dashed where it takes a wider lane's or the
  * cue's. Dragging one, or typing under it, gives it times of its own: drawn at once over the desk's read
  * ([drawnWith]) and written once, as the gesture ends. The playhead reads each lane at a time, and follows a GO
- * while this transition is the one running.
+ * while this transition is the one running, *Play*, and, where *Show on stage* is lit, the Stage view follows it.
  */
 export function CueTransitionTab({ cue, projectId, ...gate }: { cue: Cue; projectId: number } & EditGate) {
   const stackId = cue.cueStackId
@@ -96,7 +98,7 @@ function StackTransition({ projectId, stackId, entryId, cue, gate }: { projectId
   const { currentData: read, isError } = useCueTransitionQuery({ projectId, stackId, entryId, fromEntryId })
 
   const at = cues.findIndex((c) => c.entryId === entryId)
-  const above = at > 0 ? cues[at - 1] : stack?.loop ? cues.at(-1) : undefined
+  const above = at > 0 ? cues[at - 1] : stack?.loop && cues.length > 1 ? cues.at(-1) : undefined
   const nameOf = (c: (typeof cues)[number]) => (c.cueNumber ? `Q${c.cueNumber} ${c.name}` : c.name)
 
   return (
@@ -120,7 +122,7 @@ function StackTransition({ projectId, stackId, entryId, cue, gate }: { projectId
         </Select>
       </div>
       {read != null ? (
-        <Lanes read={read} projectId={projectId} stackId={stackId} cue={cue} gate={gate} />
+        <Lanes read={read} projectId={projectId} stackId={stackId} fromEntryId={fromEntryId} cue={cue} gate={gate} />
       ) : isError ? (
         <p className="text-xs text-muted-foreground">The desk could not read this transition.</p>
       ) : (
@@ -180,7 +182,7 @@ const SNAP_PX = 6
 /** [selected], or [id] alone where it is not one of them. */
 const selectionWith = (selected: ReadonlySet<string>, id: string): ReadonlySet<string> => (selected.has(id) ? selected : new Set([id]))
 
-function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTransition; projectId: number; stackId: number; cue: Cue; gate: EditGate }) {
+function Lanes({ read: answered, projectId, stackId, fromEntryId, cue, gate }: { read: CueTransition; projectId: number; stackId: number; fromEntryId: number | null; cue: Cue; gate: EditGate }) {
   const { readOnlyReason, region, onRequestUnlock } = gate
   const phone = usePhone()
   const door = useTransitionEdits(projectId, stackId, cue)
@@ -209,7 +211,10 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
     return gesture == null ? drawnWith(answered, door.lanes, over) : drawnWith(gesture.read, withEdits(gesture.lanes, gesture.edits), gesture.read)
   }, [answered, curve, door.lanes, fadeMs, gesture])
   const rows = useMemo(() => laneRowsOf(read, byUuid), [byUuid, read])
-  const drawn = useMemo(() => scaleOf(endsOf(read)), [read])
+  const frames = useStageFrames({ projectId, stackId, entryId: answered.entryId, fromEntryId, rigLoaded: answered.rigLoaded })
+  // What else is on stage can make a GO now, which the frames are of, longer than the read.
+  const framesMs = frames?.lengthMs ?? 0
+  const drawn = useMemo(() => scaleOf([...endsOf(read), framesMs]), [framesMs, read])
   const scale = gesture != null && drawn.spanMs < gesture.scale.spanMs ? gesture.scale : drawn
 
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
@@ -362,15 +367,38 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
   // ─── The playhead ──────────────────────────────────────────────────────────
 
   const [placed, setPlaced] = useState(0)
+  /** When *Play* would have begun from the GO, on the clock of `performance.now()`; null while it is stopped. */
+  const [playedFrom, setPlayedFrom] = useState<number | null>(null)
   const { ms: running, finished } = useRunning(stackId, { cueId: cue.id, entryId: answered.entryId, lengthMs: answered.lengthMs })
   const isRunning = running != null
   // A GO leaves the playhead where it got to: the end, or where something cut it short.
   const lastRunning = useRef<number | null>(null)
   useLayoutEffect(() => {
-    if (running == null && lastRunning.current != null) setPlaced(finished ? (answered.lengthMs ?? 0) : lastRunning.current)
+    if (running == null && lastRunning.current != null) {
+      setPlaced(finished ? (answered.lengthMs ?? 0) : lastRunning.current)
+      setPlayedFrom(null)
+    }
     lastRunning.current = running
   }, [finished, answered.lengthMs, running])
   const at = running ?? Math.min(placed, scale.spanMs)
+
+  const playMs = Math.max(read.lengthMs ?? 0, framesMs, ...read.scenery.map((move) => move.timeMs))
+  useEffect(() => {
+    if (playedFrom == null || isRunning) return
+    let next = requestAnimationFrame(function step(now) {
+      const ms = Math.max(0, now - playedFrom)
+      setPlaced(Math.min(ms, playMs))
+      if (ms < playMs) next = requestAnimationFrame(step)
+      else setPlayedFrom(null)
+    })
+    return () => cancelAnimationFrame(next)
+  }, [isRunning, playMs, playedFrom])
+  const play = () => setPlayedFrom((from) => (from == null ? performance.now() - (at >= playMs ? 0 : at) : null))
+  const movePlayhead = (ms: number) => {
+    setPlayedFrom(null)
+    setPlaced(ms)
+  }
+  useStagePlayhead({ entryId: answered.entryId, frames, atMs: at })
 
   return (
     <div className="space-y-2 [--lane-label:7.5rem] [--lane-value:4.5rem] sm:[--lane-label:14rem] sm:[--lane-value:7rem]">
@@ -378,7 +406,7 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
       {dialogs}
       {!read.rigLoaded && <p className="text-xs text-muted-foreground">This show is not the one running, so only its stored lanes can be drawn.</p>}
       <div className="relative rounded-md border bg-muted/40 p-2 dark:bg-black/30 text-xs">
-        <Axis scale={scale} at={at} onMove={setPlaced} />
+        <Axis scale={scale} at={at} onMove={movePlayhead} />
         <div
           className="relative space-y-0.5"
           data-transition-dragging={gesture?.by === 'drag' || undefined}
@@ -407,6 +435,18 @@ function Lanes({ read: answered, projectId, stackId, cue, gate }: { read: CueTra
           </div>
         </div>
       </div>
+      {read.rigLoaded && (
+        <TransitionPlayback
+          transition={{ projectId, stackId, entryId: answered.entryId, fromEntryId }}
+          playing={playedFrom != null && !isRunning}
+          canPlay={playMs > 0 && !isRunning}
+          onPlay={play}
+          disabled={!readOnly && !canEdit}
+          onRefused={readOnly ? refuse : undefined}
+          onBeforeRig={() => finish(true)}
+          note={frames != null ? 'The Stage view is at the playhead. Running FX aren’t drawn there.' : null}
+        />
+      )}
       {editable.length > 0 && canEdit ? (
         <TransitionLaneFields key={editable.map((r) => r.id).join()} rows={editable} clearable={ownLanes(editable).length > 0} onSet={setFields} onClear={() => clear(editable)} />
       ) : (

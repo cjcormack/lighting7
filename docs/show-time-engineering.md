@@ -93,7 +93,7 @@ act its place is in; the clock times it as a house cue.
 `show/ShowRunRecorder.kt`, one per show. `performShowActivate` (and `performShowGoTo` onto a stopped
 show, which starts it) tells it of a Start before the first GO, `performShowStop` of a Stop, and
 `CueStackManager.onGoLanded` of every GO once it has landed; it keeps those with events on a
-running-order stack, never GO BACK, a reload's re-GO or a busk stack's GO.
+running-order stack, never GO BACK, a reload's re-GO, a busk stack's GO or a transition played from the cue editor.
 
 **Never on the GO path (P1).** Each door only puts an event, stamped from the recorder's `Clock`, on a
 channel that one coroutine drains; a GO never waits on that coroutine, and anything it throws is
