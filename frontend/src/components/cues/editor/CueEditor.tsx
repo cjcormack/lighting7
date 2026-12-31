@@ -76,9 +76,9 @@ const TAB_TRIGGER_CLASS = cn(
  *   its layers** (`CueLooksTab`, `LookStack` over the cue) and **FX its own effects**
  *   (`CueFxTab`), each a whole-list write of the cue. The Values selection is the editor's
  *   (`CueValuesView`), so the Looks and FX tabs' adds and *Targets* act on it and a tab switch keeps
- *   it. **Transition reads** what a GO to it does and when (`CueTransitionTab`). Scenery, Events and Cue edit the cue's scenery, its events, and its notes, hooks and busk
+ *   it. **Transition times** what a GO to it does (`CueTransitionTab`), a lane at a time. Scenery, Events and Cue edit the cue's scenery, its events, and its notes, hooks and busk
  *   pads.
- * - **Locked, it writes nothing** (§4.6): the header's fields and the Values, Looks and FX tables are
+ * - **Locked, it writes nothing** (§4.6): the header's fields, the Values, Looks and FX tables and the Transition lanes are
  *   inert, and Scenery, Events and Cue draw their read-outs. So does a cue the desk will not edit (`canEdit`
  *   false), with that reason. A header field half-typed when its host goes (a GO collapsing a live
  *   card) commits, and so does a pending Values edit.
@@ -202,7 +202,15 @@ export function CueEditor({
                 />
               </TabsContent>
               <TabsContent value="transition" className="p-3">
-                {cue.cueType !== 'MARKER' && <CueTransitionTab cue={cue} projectId={projectId} />}
+                {cue.cueType !== 'MARKER' && (
+                  <CueTransitionTab
+                    cue={cue}
+                    projectId={projectId}
+                    readOnlyReason={readOnlyReason}
+                    region={regionRef}
+                    onRequestUnlock={locked ? onRequestUnlock : undefined}
+                  />
+                )}
               </TabsContent>
               <TabsContent value="scenery" className="p-3" title={pausedReason ?? undefined}>
                 <SceneryTab cue={cue} projectId={projectId} locked={readOnly} paused={pausedReason != null} idBase={idBase} />

@@ -25,6 +25,9 @@ import kotlinx.serialization.json.jsonObject
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
+import uk.me.cormack.lighting7.models.asDuration
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.models.CueAdHocFxDto
@@ -1012,6 +1015,200 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
         assertEquals(pulse.id, running.id, "the same effect runs on")
         assertEquals(pulse.startedAtMs, running.startedAtMs, "phase kept")
     }
+
+    // ── A cue's transition ────────────────────────────────────────────────────────────────────────
+
+    private fun transitionOp(op: String, cueId: Int, body: String = "{}") =
+        JsonObject(mapOf("op" to JsonPrimitive(op), "cueId" to JsonPrimitive(cueId)) + Json.parseToJsonElement(body).jsonObject)
+
+    private fun lanesOf(cueId: Int) = transaction(state.database) { DaoCue[cueId].transition }
+    private fun fadeOf(cueId: Int) = transaction(state.database) { DaoCue[cueId].fadeDuration?.toMillis() }
+
+    private fun seedTransition(cueId: Int, fadeMs: Long?, vararg lanes: TransitionLaneDto) = transaction(state.database) {
+        DaoCue[cueId].fadeDuration = fadeMs.asDuration()
+        DaoCue[cueId].transition = lanes.toList()
+    }
+
+    private fun level(key: String, level: Int) = CueAttributeAssignmentDto("fixture", key, "dimmer", "$level")
+
+    private val hex1 = CueTargetDto("fixture", "hex-1")
+
+    @Test
+    fun `transitionSet writes the fields it gives, null clears one, and a lane left empty goes`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1")
+
+        val first = client.edit(act, transitionOp("transitionSet", q1, """{"lanes":[{"kind":"COLOUR","startMs":1500,"timeMs":3000},{"kind":"UP","target":{"type":"fixture","key":"hex-1"},"curve":"sine_in"}]}"""))
+        val colour = TransitionLaneDto(TransitionKind.COLOUR, startMs = 1_500, timeMs = 3_000)
+        val up = TransitionLaneDto(TransitionKind.UP, hex1, curve = EasingCurve.SINE_IN)
+        assertEquals(listOf(colour, up), lanesOf(q1))
+        assertEquals(listOf(q1), first.changed)
+        assertEquals(emptyList(), first.before.single().transition)
+
+        client.edit(act, transitionOp("transitionSet", q1, """{"lanes":[{"kind":"COLOUR","startMs":null,"curve":"LINEAR"}]}"""))
+        assertEquals(listOf(colour.copy(startMs = null, curve = EasingCurve.LINEAR), up), lanesOf(q1), "timeMs was not named, so it stays")
+
+        client.edit(act, transitionOp("transitionSet", q1, """{"lanes":[{"kind":"UP","target":{"type":"fixture","key":"hex-1"},"curve":null}]}"""))
+        assertEquals(listOf(TransitionKind.COLOUR), lanesOf(q1).map { it.kind })
+        assertTrue(client.edit(act, transitionOp("transitionSet", q1, """{"lanes":[{"kind":"COLOUR","timeMs":3000}]}""")).changed.isEmpty())
+    }
+
+    @Test
+    fun `transitionClear takes away one lane, a kind's own, a target's, or every one`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1")
+        val wide = TransitionLaneDto(TransitionKind.UP, timeMs = 1_000)
+        val up = TransitionLaneDto(TransitionKind.UP, hex1, timeMs = 2_000)
+        val down = TransitionLaneDto(TransitionKind.DOWN, hex1, timeMs = 3_000)
+        val target = """{"type":"fixture","key":"hex-1"}"""
+        for ((body, left) in listOf(
+            """{"kind":"UP"}""" to listOf(up, down),
+            """{"kind":"UP","target":$target}""" to listOf(wide, down),
+            """{"target":$target}""" to listOf(wide),
+            "{}" to emptyList(),
+        )) {
+            seedTransition(q1, 5_000, wide, up, down)
+            client.edit(act, transitionOp("transitionClear", q1, body))
+            assertEquals(left, lanesOf(q1), body)
+        }
+    }
+
+    @Test
+    fun `transitionStretch scales every time and the fade by one ratio, from the cue it names`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(level("hex-1", 0)))
+        client.cue(act, "Q2", rows = listOf(level("hex-1", 255)))
+        val q3 = client.cue(act, "Q3", rows = listOf(level("hex-1", 200)))
+        val lanes = arrayOf(
+            TransitionLaneDto(TransitionKind.UP, startMs = 1_000, timeMs = 3_000, perHeadMs = 333),
+            TransitionLaneDto(TransitionKind.DOWN, timeMs = 2_000),
+        )
+        fun assertDoubled() {
+            assertEquals(listOf(lanes[0].copy(startMs = 2_000, timeMs = 6_000, perHeadMs = 670), lanes[1].copy(timeMs = 4_000)), lanesOf(q3))
+            assertEquals(10_000, fadeOf(q3))
+        }
+
+        seedTransition(q3, 5_000, *lanes)
+        client.edit(act, transitionOp("transitionStretch", q3, """{"toMs":4000}"""))
+        assertDoubled()
+
+        val entries = client.stackEntries(act)
+        seedTransition(q3, 5_000, *lanes)
+        val answer = client.edit(act, transitionOp("transitionStretch", q3, """{"toMs":8000,"fromEntryId":${entries.getValue(q1)}}"""))
+        assertDoubled()
+        assertEquals(5_000, answer.before.single().fadeDurationMs)
+
+        assertTrue(client.edit(act, transitionOp("transitionStretch", q3, """{"toMs":8000,"fromEntryId":${entries.getValue(q1)}}""")).changed.isEmpty(), "it takes that already")
+
+        client.edit(act, restoreOf(answer.before.single()))
+        assertEquals(lanes.toList() to 5_000L, lanesOf(q3) to fadeOf(q3))
+    }
+
+    @Test
+    fun `a cue with no lanes stretches by its fade alone, and a restore says whether to put the fade back`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(level("hex-1", 255)))
+        seedTransition(q1, 5_000)
+        val before = client.edit(act, transitionOp("transitionStretch", q1, """{"toMs":7500}""")).before.single()
+        assertEquals(7_500, fadeOf(q1))
+        client.edit(act, JsonObject(restoreOf(before) - "fadeDurationMs"))
+        assertEquals(7_500, fadeOf(q1))
+        client.edit(act, restoreOf(before))
+        assertEquals(5_000, fadeOf(q1))
+        client.edit(act, restoreOf(before.copy(fadeDurationMs = null)))
+        assertEquals(null, fadeOf(q1))
+        seedTransition(q1, 1_000)
+        client.edit(act, transitionOp("transitionStretch", q1, """{"toMs":1010}"""))
+        assertEquals(1_010, fadeOf(q1), "by a single step")
+    }
+
+    @Test
+    fun `a dry run answers how long the transition would take from each cue, and writes nothing`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(level("hex-1", 0)))
+        client.cue(act, "Q2", rows = listOf(level("hex-1", 255)))
+        val q3 = client.cue(act, "Q3", rows = listOf(level("hex-1", 200)))
+        seedTransition(q3, 2_000, TransitionLaneDto(TransitionKind.DOWN, timeMs = 4_000))
+        val from = client.stackEntries(act).getValue(q1)
+        val lanes = """"lanes":[{"kind":"UP","startMs":1000,"timeMs":6000}]"""
+
+        assertEquals(4_000, client.edit(act, transitionOp("transitionSet", q3, "{$lanes}"), dryRun = true).transitions.single().lengthMs)
+        val fromQ1 = client.edit(act, transitionOp("transitionSet", q3, """{$lanes,"fromEntryId":$from}"""), dryRun = true).transitions.single()
+        assertEquals(from to 7_000L, fromQ1.fromEntryId to fromQ1.lengthMs)
+        assertEquals(1, lanesOf(q3).size)
+        assertTrue(client.edit(act, transitionOp("transitionSet", q3, "{$lanes}")).transitions.isEmpty(), "only a dry run is asked")
+    }
+
+    @Test
+    fun `a cue in two places takes its transition from the place an op names, and one edit shows at both`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val other = client.stack("Act 2")
+        client.cue(act, "Q1", rows = listOf(level("hex-1", 0)))
+        val both = client.cue(act, "Q2", rows = listOf(level("hex-1", 200)))
+        client.cue(other, "Q1", rows = listOf(level("hex-1", 255)))
+        val there = transaction(state.database) {
+            DaoCueStackEntry.new { stack = DaoCueStack[other]; cue = DaoCue[both]; ordinal = 10.0; cueNumber = "9" }.id.value
+        }
+        seedTransition(both, 1_000, TransitionLaneDto(TransitionKind.UP, timeMs = 4_000), TransitionLaneDto(TransitionKind.DOWN, timeMs = 2_000))
+
+        client.edit(other, transitionOp("transitionStretch", both, """{"toMs":6000,"entryId":$there}"""))
+        assertEquals(listOf<Long?>(12_000, 6_000), lanesOf(both).map { it.timeMs }, "down from full there: 2 s to 6 s")
+        assertEquals(12_000, client.edit(act, transitionOp("transitionClear", both, """{"kind":"BEAM"}"""), dryRun = true).transitions.single().lengthMs)
+
+        val wrong = client.editRaw(act, listOf(transitionOp("transitionStretch", both, """{"toMs":6000,"entryId":$there}""")))
+        assertEquals(HttpStatusCode.BadRequest, wrong.status)
+    }
+
+    @Test
+    fun `a transition op's problems are all named, and nothing is written`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val snap = client.cue(act, "Q1", rows = listOf(level("hex-1", 255)))
+        val slow = client.cue(act, "Q2", rows = listOf(level("hex-1", 0)))
+        val stray = client.cue(null, "Stray")
+        seedTransition(slow, 1_000, TransitionLaneDto(TransitionKind.DOWN, timeMs = 1_000), TransitionLaneDto(TransitionKind.UP, timeMs = 500_000))
+        val ops = listOf(
+            transitionOp("transitionSet", slow, """{"lanes":[{"kind":"UP","startMs":-1,"timeMs":"5"},{"kind":"SIDEWAYS"}]}"""),
+            transitionOp("transitionSet", slow, """{"lanes":[]}"""),
+            transitionOp("transitionSet", slow, """{"lanes":[{"kind":"UP","timeMs":1},{"kind":"UP","timeMs":2}]}"""),
+            transitionOp("transitionSet", stray, """{"lanes":[{"kind":"UP","timeMs":1}]}"""),
+            transitionOp("transitionClear", slow, """{"target":{"type":"wall","key":"x"}}"""),
+            transitionOp("transitionStretch", snap, """{"toMs":5000}"""),
+            transitionOp("transitionStretch", slow, """{"toMs":0}"""),
+            transitionOp("transitionStretch", slow, """{"toMs":9000}"""),
+            transitionOp("transitionStretch", slow, """{"toMs":2000,"fromEntryId":999999}"""),
+        )
+        val resp = client.editRaw(act, ops)
+        assertEquals(HttpStatusCode.BadRequest, resp.status)
+        val refusal = resp.body<TimelineEditRefusal>()
+        assertEquals(CODE_TIMELINE_EDIT_INVALID, refusal.code)
+        assertEquals(3, refusal.problems.count { it.op == 0 }, refusal.error)
+        assertEquals(ops.indices.toSet(), refusal.problems.mapTo(HashSet()) { it.op }, refusal.error)
+        assertEquals(listOf<Long?>(1_000, 500_000), lanesOf(slow).map { it.timeMs })
+    }
+
+    private suspend fun HttpClient.stackEntries(stackId: Int): Map<Int, Int> =
+        get("$base/cue-stacks/$stackId").body<CueStackDetails>().cues.associate { it.id!! to it.entryId }
 
     private fun restoreOf(snapshot: TimelineCueSnapshotDto): JsonObject {
         val encoded = Json.encodeToJsonElement(snapshot).jsonObject

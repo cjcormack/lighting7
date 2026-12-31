@@ -11,6 +11,7 @@ import kotlinx.serialization.json.longOrNull
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.fx.toEasingCurveParam
+import kotlin.math.roundToLong
 
 // A cue's transition: its lanes, each an exception to the cue's own fade and curve for one kind of
 // change and, optionally, one group or fixture within it. Stored whole on the cue as
@@ -60,6 +61,9 @@ object TransitionLimits {
     const val MAX_TIME_MS = 600_000L
     const val MAX_PER_HEAD_MS = 60_000L
 
+    /** What a stretch rounds each time to. */
+    const val STRETCH_STEP_MS = 10L
+
     /** Every Order that starts its heads one after another. */
     val ORDERS: List<String> = SpreadOrder.availableOrders - setOf("PING_PONG", "UNIFIED")
 }
@@ -97,6 +101,58 @@ fun parseTransition(raw: JsonElement?, stored: List<TransitionLaneDto>): Result<
     if (lanes.size > TransitionLimits.MAX_LANES) problems += "a cue may have at most ${TransitionLimits.MAX_LANES} lanes, not ${lanes.size}"
     return if (problems.isEmpty()) Result.success(lanes) else Result.failure(TransitionInvalid(problems))
 }
+
+/**
+ * [stored] with each lane of a `transitionSet` op's [raw] list written over the one of its kind and target:
+ * a field given is set, `null` clears it, and one absent stays. A lane left with nothing set goes. Every
+ * problem at once.
+ */
+fun editTransition(raw: JsonElement, stored: List<TransitionLaneDto>): Result<List<TransitionLaneDto>> {
+    val items = (raw as? JsonArray)?.takeIf { it.isNotEmpty() }
+        ?: return Result.failure(TransitionInvalid(listOf("lanes must be an array of at least one lane")))
+    val problems = mutableListOf<String>()
+    val named = mutableListOf<TransitionLaneDto>()
+    val lanes = stored.toMutableList()
+    items.forEachIndexed { index, item ->
+        val lane = parseTransitionLane(item, "lanes[$index]", problems) ?: return@forEachIndexed
+        if (named.any { it.sameLane(lane) }) problems += "lanes[$index] is a second ${lane.label()} lane: name each once"
+        named += lane
+        val at = lanes.indexOfFirst { it.sameLane(lane) }
+        val merged = (if (at >= 0) lanes[at] else TransitionLaneDto(lane.kind, lane.target)).withFields(lane, (item as JsonObject).keys)
+        if (at >= 0) lanes[at] = merged else lanes += merged
+    }
+    lanes.removeAll { it.isBlank }
+    if (lanes.size > TransitionLimits.MAX_LANES) problems += "a cue may have at most ${TransitionLimits.MAX_LANES} lanes, not ${lanes.size}"
+    return if (problems.isEmpty()) Result.success(lanes) else Result.failure(TransitionInvalid(problems))
+}
+
+private fun TransitionLaneDto.withFields(from: TransitionLaneDto, fields: Set<String>) = TransitionLaneDto(
+    kind = kind,
+    target = target,
+    startMs = if ("startMs" in fields) from.startMs else startMs,
+    timeMs = if ("timeMs" in fields) from.timeMs else timeMs,
+    curve = if ("curve" in fields) from.curve else curve,
+    perHeadMs = if ("perHeadMs" in fields) from.perHeadMs else perHeadMs,
+    order = if ("order" in fields) from.order else order,
+    colourPath = if ("colourPath" in fields) from.colourPath else colourPath,
+    settingsAt = if ("settingsAt" in fields) from.settingsAt else settingsAt,
+)
+
+/** This lane with every time scaled by [ratio], each to the nearest [TransitionLimits.STRETCH_STEP_MS]. */
+fun TransitionLaneDto.stretched(ratio: Double): TransitionLaneDto = copy(
+    startMs = startMs?.stretchedBy(ratio),
+    timeMs = timeMs?.stretchedBy(ratio),
+    perHeadMs = perHeadMs?.stretchedBy(ratio),
+)
+
+fun Long.stretchedBy(ratio: Double): Long =
+    (this * ratio / TransitionLimits.STRETCH_STEP_MS).roundToLong() * TransitionLimits.STRETCH_STEP_MS
+
+/** Whether every time is one a lane may have. */
+val TransitionLaneDto.isInLimits: Boolean
+    get() = (startMs ?: 0) <= TransitionLimits.MAX_START_MS &&
+        (timeMs ?: 0) <= TransitionLimits.MAX_TIME_MS &&
+        (perHeadMs ?: 0) <= TransitionLimits.MAX_PER_HEAD_MS
 
 /** An archived cue's lanes, each one that breaks a rule left out and named to [dropped]. */
 fun readTransition(raw: List<JsonElement>, dropped: (String) -> Unit): List<TransitionLaneDto> {

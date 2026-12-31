@@ -28,6 +28,7 @@ import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.TriggerIndex
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.CueApplyData
+import uk.me.cormack.lighting7.fx.CueEntryRef
 import uk.me.cormack.lighting7.fx.FxRegistry
 import uk.me.cormack.lighting7.fx.FxSpecCoercion
 import uk.me.cormack.lighting7.fx.HeadIntensity
@@ -38,9 +39,12 @@ import uk.me.cormack.lighting7.fx.PaletteSnapshot
 import uk.me.cormack.lighting7.fx.TargetCoverage
 import uk.me.cormack.lighting7.fx.buildCueApplyData
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
+import uk.me.cormack.lighting7.fx.entryAbove
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.fx.toAttributeMask
+import uk.me.cormack.lighting7.fx.transitionLength
+import uk.me.cormack.lighting7.history.historyLabel
 import uk.me.cormack.lighting7.history.historyOwnEntry
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
@@ -77,7 +81,11 @@ import java.util.UUID
  *   marks a held cue edited (P4) — but a held cue's running FX take the key they now have, since
  *   that is what its next GO hands a run on by.
  * - `scenerySet` / `sceneryClear` write one element's change, checked as every scenery list is.
- * - `restore`: a cue's layers, effects, scenery, own rows and transition put back exactly as an answer's
+ * - `transitionSet` writes the fields it gives of the lanes it names, `null` clearing one, and a lane left
+ *   with none goes; `transitionClear` takes lanes away: one, a kind's own, a target's, or every one.
+ * - `transitionStretch` scales a cue's every lane and its fade so that going to it from the cue it names
+ *   takes `toMs`.
+ * - `restore`: a cue's layers, effects, scenery, own rows, transition and fade put back exactly as an answer's
  *   `before` holds them, uuids and run keys included.
  * - `stateCopy` makes what one cue lands a fixture or group in the state of a target of the same type
  *   in a cue of this stack, with the fewest own rows (timeline-rig plan §3.3,
@@ -89,9 +97,9 @@ import java.util.UUID
  * The answer names the cues that changed, what each press released, each changed cue as the batch
  * found it (`before`, which a `restore` puts back), the held cues it marked edited, and what the stack's
  * reads answer now ([StackCuesDto]). Each request is
- * a show-history entry of its own, never merged with another (timeline-rig plan D23): the Timeline's
+ * a show-history entry of its own (timeline-rig plan D23), merged only with others of its `X-Change-Gesture`: the Timeline's
  * Undo is the History's undo of that entry, found by the answer's `X-History-Entry`. `dryRun` runs the
- * batch and rolls it back. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`. 409 off the
+ * batch and rolls it back, answering how long each transition it names would take. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`. 409 off the
  * current project.
  */
 internal fun Route.routeApiRestCueStackTimelineEdit(state: State) {
@@ -211,10 +219,13 @@ internal fun editTimeline(state: State, project: DaoProject, stackId: Int, reque
             valuePalette = { uuid -> state.show.paletteRegistry.snapshot(uuid)?.takeIf { it.effect == null } },
             planner = StateCopyPlanner(fixtures, intensity = { HeadIntensity.classify(fixtures) }) { data -> rigCueCook(state, data.cueId, data) },
             fixtures = fixtures,
+            lengthOf = { from, to -> transitionLength(state, from, to) },
+            loops = stack.loop,
             copiesState = request.ops.any { (it["op"] as? JsonPrimitive)?.contentOrNull == "stateCopy" },
         )
         request.ops.forEachIndexed { index, raw -> batch.run(index, raw) }
-        val outcome = if (batch.problems.isNotEmpty()) TimelineEditOutcome.Invalid(batch.problems) else TimelineEditOutcome.Edited(batch.answer())
+        val outcome = if (batch.problems.isNotEmpty()) TimelineEditOutcome.Invalid(batch.problems) else TimelineEditOutcome.Edited(batch.answer(request.dryRun))
+        if (outcome is TimelineEditOutcome.Edited) transitionEditLabel(fixtures, stack, request.ops, outcome.response.before)?.let(::historyLabel)
         if (outcome !is TimelineEditOutcome.Edited || request.dryRun) TransactionManager.current().rollback()
         outcome
     }
@@ -232,6 +243,9 @@ private class TimelineBatch(
     private val valuePalette: (UUID) -> PaletteSnapshot?,
     private val planner: StateCopyPlanner,
     private val fixtures: Fixtures,
+    /** How long going from one cue, or from nothing, to another takes as both are stored. */
+    private val lengthOf: (from: Int?, to: Int) -> Long,
+    private val loops: Boolean,
     private val copiesState: Boolean,
 ) {
     val problems = mutableListOf<TimelineEditProblem>()
@@ -269,6 +283,9 @@ private class TimelineBatch(
     private val stageBefore = HashMap<Int, List<List<Any?>>>()
     private val released = mutableListOf<TimelineReleasedDto>()
 
+    /** The transitions the ops name. */
+    private val gone = LinkedHashSet<Going>()
+
     /** The cues the op running now has written, for P3's check once it is done. */
     private val opTouched = LinkedHashSet<Int>()
 
@@ -291,7 +308,10 @@ private class TimelineBatch(
                 "joinRun" -> joinRun(OP_JSON.decodeFromJsonElement(FxCellOp.serializer(), body), problem)
                 "scenerySet" -> scenerySet(index, OP_JSON.decodeFromJsonElement(ScenerySetOp.serializer(), body), problem)
                 "sceneryClear" -> sceneryClear(index, OP_JSON.decodeFromJsonElement(SceneryClearOp.serializer(), body), problem)
-                "restore" -> restore(index, OP_JSON.decodeFromJsonElement(RestoreOp.serializer(), body), problem)
+                "transitionSet" -> transitionSet(OP_JSON.decodeFromJsonElement(TransitionSetOp.serializer(), body), problem)
+                "transitionClear" -> transitionClear(OP_JSON.decodeFromJsonElement(TransitionClearOp.serializer(), body), problem)
+                "transitionStretch" -> transitionStretch(OP_JSON.decodeFromJsonElement(TransitionStretchOp.serializer(), body), problem)
+                "restore" -> restore(index, OP_JSON.decodeFromJsonElement(RestoreOp.serializer(), body), keepsFade = "fadeDurationMs" !in body, problem)
                 "stateCopy" -> stateCopy(index, OP_JSON.decodeFromJsonElement(StateCopyOp.serializer(), body), problem)
                 "stateSet" -> stateSet(OP_JSON.decodeFromJsonElement(StateSetOp.serializer(), body), problem)
                 "stateClear" -> stateClear(OP_JSON.decodeFromJsonElement(StateClearOp.serializer(), body), problem)
@@ -306,7 +326,7 @@ private class TimelineBatch(
         if (problems.size == problemsBefore) opTouched.forEach { cueId -> runKeyCollision(cueId)?.let(problem) }
     }
 
-    fun answer(): TimelineEditResponse {
+    fun answer(dryRun: Boolean): TimelineEditResponse {
         val changed = before.filter { (cueId, found) -> DaoCue.findById(cueId)?.let(::snapshotOf) != found }
         val edited = stageBefore.filter { (cueId, found) -> cueId in changed && DaoCue.findById(cueId)?.stageContent() != found }
         return TimelineEditResponse(
@@ -316,6 +336,7 @@ private class TimelineBatch(
             edited = edited.keys.toList(),
             states = copied.toList(),
             presses = presses.toList(),
+            transitions = if (!dryRun) emptyList() else gone.map { TimelineTransitionDto(it.cueId, it.entryId, it.from?.entryId, lengthOf(it.from?.cueId, it.cueId)) },
         )
     }
 
@@ -697,11 +718,73 @@ private class TimelineBatch(
         writeScenery(cue, index, current.filter { it.elementUuid != uuid.toString() }.map(::sceneryItemOf), uuids = emptyList(), problem)
     }
 
-    private fun restore(index: Int, op: RestoreOp, problem: (String) -> Unit) {
+    // ── A cue's transition ────────────────────────────────────────────────────────────────────────
+
+    /** Going to [cueId]'s entry [entryId], [from] another or from nothing. */
+    private data class Going(val cueId: Int, val entryId: Int, val from: CueEntryRef?)
+
+    /** The GO an op on [cue] means: to [entryId], else the cue's first place, from [fromEntryId], else the entry above. */
+    private fun goingTo(cue: DaoCue, entryId: Int?, fromEntryId: Int?, problem: (String) -> Unit): Going? {
+        val at = placeOf(cue, entryId, problem) ?: return null
+        val ordered = places.map { (entry, cueId) -> CueEntryRef(entry, cueId) }
+        val from = if (fromEntryId == null) entryAbove(ordered, at, loops) else {
+            ordered.firstOrNull { it.entryId == fromEntryId } ?: return null.also { problem("fromEntryId is no cue's entry in this stack") }
+        }
+        return Going(cue.id.value, places[at].first, from).also { gone += it }
+    }
+
+    private fun transitionSet(op: TransitionSetOp, problem: (String) -> Unit) {
+        val cue = cueOf(op.cueId, problem) ?: return
+        goingTo(cue, op.entryId, op.fromEntryId, problem) ?: return
+        writeTransition(cue, editTransition(op.lanes, cue.transition).getOrElse { return refuse(it, problem) })
+    }
+
+    private fun transitionClear(op: TransitionClearOp, problem: (String) -> Unit) {
+        val cue = cueOf(op.cueId, problem) ?: return
+        goingTo(cue, op.entryId, op.fromEntryId, problem) ?: return
+        val target = op.target
+        if (target != null && TargetRef.ofOrNull(target.type, target.key) == null) return problem("target must name a group or a fixture")
+        writeTransition(
+            cue,
+            cue.transition.filterNot { lane -> (op.kind == null || lane.kind == op.kind) && (if (target == null) op.kind == null || lane.target == null else lane.target == target) },
+        )
+    }
+
+    private fun transitionStretch(op: TransitionStretchOp, problem: (String) -> Unit) {
+        val cue = cueOf(op.cueId, problem) ?: return
+        val going = goingTo(cue, op.entryId, op.fromEntryId, problem) ?: return
+        val longest = TransitionLimits.MAX_START_MS + TransitionLimits.MAX_TIME_MS
+        if (op.toMs !in TransitionLimits.STRETCH_STEP_MS..longest) return problem("toMs must be from ${TransitionLimits.STRETCH_STEP_MS} to $longest ms, not ${op.toMs}")
+        val lengthMs = lengthOf(going.from?.cueId, going.cueId)
+        if (lengthMs == 0L) return problem("This transition takes no time, so there is nothing to stretch")
+        // Rounding would still move a time that is off the step.
+        if (lengthMs == op.toMs) return
+        val ratio = op.toMs.toDouble() / lengthMs
+        val lanes = cue.transition.map { it.stretched(ratio) }
+        val fadeMs = cue.fadeDuration?.toMillis()?.stretchedBy(ratio)
+        if (lanes.any { !it.isInLimits } || (fadeMs ?: 0) > TransitionLimits.MAX_TIME_MS) return problem("Stretched to ${op.toMs} ms, a lane or the fade would be longer than the desk takes")
+        writeTransition(cue, lanes)
+        if (fadeMs != cue.fadeDuration?.toMillis()) {
+            touch(cue)
+            cue.fadeDuration = fadeMs.asDuration()
+        }
+    }
+
+    private fun writeTransition(cue: DaoCue, lanes: List<TransitionLaneDto>) {
+        if (lanes == cue.transition) return
+        touch(cue)
+        cue.transition = lanes
+    }
+
+    private fun refuse(error: Throwable, problem: (String) -> Unit) =
+        (error as? TransitionInvalid)?.problems?.forEach(problem) ?: problem(error.message ?: "refused")
+
+    private fun restore(index: Int, op: RestoreOp, keepsFade: Boolean, problem: (String) -> Unit) {
         val cue = cueOf(op.cueId, problem) ?: return
         val lanes = parseTransition(op.transition, cue.transition).getOrElse { return problem(it.message!!) }
         touch(cue)
         cue.transition = lanes
+        if (!keepsFade) cue.fadeDuration = op.fadeDurationMs.asDuration()
         writeCueChildren(
             cue,
             adHocFx = inListOrder(op.adHocFx, { it.sortOrder }) { effect, i -> effect.copy(sortOrder = i) },
@@ -1161,7 +1244,7 @@ private class TimelineBatch(
         val RESTORED_SCENERY_KEYS = setOf("elementUuid", "state", "transitionMs")
         val OP_KINDS = listOf(
             "layerOn", "layerOff", "layerPress", "layerSettings", "replace", "fxOn", "fxOff", "breakRun", "joinRun",
-            "scenerySet", "sceneryClear", "restore", "stateCopy", "stateSet", "stateClear",
+            "scenerySet", "sceneryClear", "transitionSet", "transitionClear", "transitionStretch", "restore", "stateCopy", "stateSet", "stateClear",
         )
         val LAYER_FIELDS = listOf(
             "enabled", "amount", "blendMode", "attributeMask", "stomp",
@@ -1170,7 +1253,7 @@ private class TimelineBatch(
     }
 }
 
-/** A cue's layers, effects, scenery, own rows and transition as one value — what `before` carries and `restore` puts back. Must run inside a transaction. */
+/** A cue's layers, effects, scenery, own rows, transition and fade as one value — what `before` carries and `restore` puts back. Must run inside a transaction. */
 private fun snapshotOf(cue: DaoCue) = TimelineCueSnapshotDto(
     cueId = cue.id.value,
     layers = cue.layersInOrder().mapNotNull { it.toDto() },
@@ -1178,6 +1261,7 @@ private fun snapshotOf(cue: DaoCue) = TimelineCueSnapshotDto(
     scenery = cueSceneryOf(cue.id).map { it.toDto() },
     attributeAssignments = cue.attributeAssignmentsInOrder().map { it.toDto().copy(uuid = it.uuid.toString()) },
     transition = cue.transition,
+    fadeDurationMs = cue.fadeDuration?.toMillis(),
 )
 
 /** A stored change back in a scenery list's item shape, its uuid beside it. */
@@ -1287,6 +1371,27 @@ internal data class SceneryRefDto(val cueId: Int, val elementUuid: String)
 @Serializable
 internal data class SceneryClearOp(val cueId: Int, val elementUuid: String)
 
+/**
+ * [lanes] as a cue write takes them, each only the fields to write. [entryId] and [fromEntryId] say which GO
+ * a dry run's length is for: the cue's first place, from the entry above, unless given.
+ */
+@Serializable
+internal data class TransitionSetOp(val cueId: Int, val lanes: JsonElement, val entryId: Int? = null, val fromEntryId: Int? = null)
+
+/** The lane of [kind] and [target]; with [kind] alone the kind's own, with [target] alone all of its, with neither every one. */
+@Serializable
+internal data class TransitionClearOp(
+    val cueId: Int,
+    val kind: TransitionKind? = null,
+    val target: CueTargetDto? = null,
+    val entryId: Int? = null,
+    val fromEntryId: Int? = null,
+)
+
+/** Going to [entryId], else the cue's first place, from [fromEntryId], else the entry above, is to take [toMs]. */
+@Serializable
+internal data class TransitionStretchOp(val cueId: Int, val toMs: Long, val entryId: Int? = null, val fromEntryId: Int? = null)
+
 @Serializable
 internal data class RestoreOp(
     val cueId: Int,
@@ -1297,6 +1402,8 @@ internal data class RestoreOp(
     val attributeAssignments: List<CueAttributeAssignmentDto>? = null,
     /** The cue's transition lanes; absent leaves them. */
     val transition: JsonElement? = null,
+    /** The cue's fade; absent leaves it, and `null` is a snap. */
+    val fadeDurationMs: Long? = null,
 )
 
 @Serializable
@@ -1323,6 +1430,8 @@ internal data class TimelineEditResponse(
     val states: List<TimelineStateDto> = emptyList(),
     /** Each `layerPress`'s arm, in op order. */
     val presses: List<TimelinePressDto> = emptyList(),
+    /** On a dry run, how long each transition the ops name would take. */
+    val transitions: List<TimelineTransitionDto> = emptyList(),
     /** What the changed cues hold now; null for a dry run and a batch that changed nothing. */
     val after: StackCuesDto? = null,
 )
@@ -1347,4 +1456,9 @@ internal data class TimelineCueSnapshotDto(
     val scenery: List<SceneryChangeDto>,
     val attributeAssignments: List<CueAttributeAssignmentDto> = emptyList(),
     val transition: List<TransitionLaneDto>,
+    val fadeDurationMs: Long?,
 )
+
+/** On a dry run, how long going to a cue its ops name would take, from [fromEntryId], or from nothing. */
+@Serializable
+internal data class TimelineTransitionDto(val cueId: Int, val entryId: Int, val fromEntryId: Int?, val lengthMs: Long)

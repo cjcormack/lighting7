@@ -48,6 +48,17 @@ internal fun stackTransitions(
     return transitions
 }
 
+/**
+ * How long going from [from], or from nothing, to [to] takes, as both cues are stored: when its last lane that
+ * moves something ends. Reads the running rig, so only for the current project. Must run inside a transaction.
+ */
+internal fun transitionLength(state: State, from: Int?, to: Int): Long {
+    val cooked = CookedCues(state, setOfNotNull(from, to))
+    val cue = cooked.data.getValue(to)
+    val change = cooked.change(from, to, cooked.fxChange(from, to))
+    return TransitionPlan.read(cue.transition, cue.fadeDurationMs ?: 0L, cue.fadeCurve, change, TransitionPlan.Rig.of(state.show.fixtures)).lengthMs
+}
+
 /** The entry a GO down the list reaches the one at [index] from: the last where the stack [loop]s, null from nothing. */
 internal fun entryAbove(ordered: List<CueEntryRef>, index: Int, loop: Boolean): CueEntryRef? = when {
     index > 0 -> ordered[index - 1]

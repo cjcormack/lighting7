@@ -1255,24 +1255,29 @@ sides must answer alike, so a changed rule here needs a case there.
 | `scenerySet {cueId, elementUuid, state \| from, transitionMs?}` / `sceneryClear {cueId, elementUuid}` | One element's change, checked by `parseSceneryList` with the rest of the cue's list and written by `replaceCueScenery`; a clear hands the cue back to tracking. `from: {cueId, elementUuid}` copies a stored change of any cue of the project, its state and (unless the op gives one) its transition, refused onto an element of another kind |
 | `stateCopy {from: {cueId, target}, to: {cueId, target}, families?}` | A rig cell's state pasted (timeline-rig plan §3.3, D11–D13): what `from` lands its fixture, head or group in made what `to` lands its target in, onto the same fixture type, with the fewest own rows. `from`'s cue may be any cue of the project (P5). See §"Copying a state" |
 | `stateSet {cueId, target, attribute, value}` / `stateClear {cueId, target, families?}` | A rig cell edited (timeline-rig plan §3.4): one own row of a fixture or group written or replaced in place, a null `value` taking it away; refused where no head of the target has the attribute (`position` where none has a pan or a tilt), and checked as any cue row is by `writeCueChildren` (a `pal:` reference it cannot name is `PALETTE_REFERENCE_INVALID`'s message). The clear takes the target's own rows away for the families named (all by default), handing it back to its group and the cue's Looks: a fixture's are its own and its cells', a group's its own alone |
-| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?, transition?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows or lanes are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
+| `transitionSet {cueId, lanes, entryId?, fromEntryId?}` | Writes the fields each of `lanes` gives over the cue's stored lane of its kind and target (`editTransition`), checked as a cue write's `transition` is: `null` clears a field, one absent stays, a lane left with nothing set goes, and a new one goes last. A lane named twice is a problem |
+| `transitionClear {cueId, kind?, target?, entryId?, fromEntryId?}` | Takes lanes away: with both, that lane; with `kind` alone, the kind's own and not its groups' and fixtures'; with `target` alone, every kind's for it; with neither, all of them |
+| `transitionStretch {cueId, toMs, entryId?, fromEntryId?}` | Scales every lane's `startMs`, `timeMs` and `perHeadMs` and the cue's fade by one ratio, each to the nearest 10 ms, so that going to `entryId` (else the cue's first place) from `fromEntryId` (else the entry above) takes `toMs`. The length it scales from is that GO's, cooked as the transition read cooks it (`transitionLength`). One that takes `toMs` already is left alone, its times off the 10 ms step included. A transition that takes no time, and one a lane or the fade would outgrow, is a problem |
+| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?, transition?, fadeDurationMs?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows, lanes or fade are left as they are, and a `null` fade is a snap. Stored orders are kept where they order the rows on their own, else renumbered by place |
 
 The answer is `{changed, released: [{cueId, source, targets}], before: [{cueId, layers, adHocFx,
-scenery, attributeAssignments, transition}], edited, states}`: the cues whose layers, FX, scenery, own rows or
-transition lanes changed (compared whole, uuids included), each press's knock-on — another record's layers it narrowed or dropped, named on the
+scenery, attributeAssignments, transition, fadeDurationMs}], edited, states}`: the cues whose layers, FX, scenery, own rows,
+transition lanes or fade changed (compared whole, uuids included), each press's knock-on — another record's layers it narrowed or dropped, named on the
 pressed targets — each changed cue as the batch found it (what a `restore` puts back), and
 the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`),
 and each `stateCopy`'s outcome in op order.
 
 **Each request is a show-history entry of its own** (timeline-rig plan D23): the route calls
 `historyOwnEntry()`, so D8's 1.5 s merge folds it into no other entry and nothing later into it
-(`HistoryEntry.alone`). The Timeline's *Undo* is the History's undo of that entry, which the client
+(`HistoryEntry.alone`). Only requests that name one `X-Change-Gesture` share an entry, as the Transition tab's
+arrow taps do (`docs/undo-engineering.md`, *One gesture saved as it goes*). The Timeline's *Undo* is the History's undo of that entry, which the client
 finds by the answer's `X-History-Entry`, and ⌘Z is the History's; the client sends no `restore`. An
 entry undo that moves a held cue's stage content marks it edited since GO, as any cue write does, and
 never clears the mark: an edit made and undone while its cue is held leaves the cue edited until *Update
 stage* or its next GO. `CueStackTimelineHistoryTest` holds both.
 `cueListChanged` and `cueStackListChanged` fire once per batch, and `records.changed` names what it wrote. `dryRun` runs the batch and rolls it
-back, marking and announcing nothing. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
+back, marking and announcing nothing; it alone answers `transitions: [{cueId, entryId, fromEntryId, lengthMs}]`, how long
+each GO the transition ops name would take. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue
 with no entry in the stack, a refused press (a generic palette with no target), a bad field, an FX
 row not in the cue, a scenery state its element refuses, a run key two of one cue's FX would share —
@@ -1341,7 +1346,9 @@ Both cues are cooked alone on the running rig (`CookedCues`, the Timeline's rig 
   A strobe is read off `StrobeStep`: a `STEP` at the lane's start or end where one side is lit, half way where both or neither
   are, whatever `settingsAt` says, and a `FADE` between two speeds of one band. A colour's `paths` are 17 samples each, evenly over the fade's *progress*
   and not its time, so the reader applies the curve; at most four, for heads that go different ways.
-- **`scenery`** moves on its own time, and **`dark`** is the heads that move in the dark after this GO for a later cue.
+- **`scenery`** moves on its own time, and **`dark`** is the heads that move in the dark after this GO for a later cue. `tooQuick`
+  on a move says a follow fires that cue before its heads are there, so its GO lands them. It is worked out for the entry the
+  move is for, from the static plan of the stack's list as stored, whatever this GO comes from.
 
 Off the current project it answers `rigLoaded: false`: the stored lanes as rows with their times, nothing they move, and no `lengthMs` where the
 cue has lanes.

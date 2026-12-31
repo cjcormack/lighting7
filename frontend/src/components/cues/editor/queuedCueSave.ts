@@ -57,6 +57,8 @@ interface CueSave<A> {
   gesture?: boolean
   /** The gesture it is one of several saves of ([gestureOf]). */
   partOf?: string
+  /** The endpoints it writes by, where they are not the editor's usual ones. */
+  endpoints?: string[]
 }
 
 /** Two saves of one field no further apart than this are one gesture that paused, as the desk's own merge has it. */
@@ -75,7 +77,7 @@ export function gestureOf(cue: Pick<SavedCue, 'projectId' | 'cueId'>, field: str
   return id
 }
 
-/** Every write a cue editor makes, whose requests its Undo names. */
+/** Every write a cue editor makes but its Transition tab's, whose requests its Undo names. */
 const CUE_SAVE_ENDPOINTS = ['patchProjectCue', 'pressCueLayer', 'hardenCue', 'patchCueStackEntry', 'setCueScenery', 'setCueEvents']
 
 /** By its ids alone: the read is cached under what it is asked with. */
@@ -99,7 +101,7 @@ function rereadOf(cue: SavedCue): () => Promise<Cue | undefined> {
  * One save of a cue through the window's queue (`docs/ui-saving.md`), in one order and one pause with the
  * Timeline's edits of the same cues. A refusal is toasted here, and rejects; so does [SaveDropped].
  */
-export function queueCueSave<A>(cue: SavedCue, { what, send, compare, repeatable, gesture = false, partOf }: CueSave<A>): Promise<CueSaved<A>> {
+export function queueCueSave<A>(cue: SavedCue, { what, send, compare, repeatable, gesture = false, partOf, endpoints = CUE_SAVE_ENDPOINTS }: CueSave<A>): Promise<CueSaved<A>> {
   return new Promise((resolve, reject) => {
     const { projectId } = cue
     const stateOf = changeStateIn(projectId)
@@ -110,7 +112,7 @@ export function queueCueSave<A>(cue: SavedCue, { what, send, compare, repeatable
     const ticket = saveQueue.add<A>(
       {
         send: async (id, signal) => {
-          const writes = trackHistoryWrites(CUE_SAVE_ENDPOINTS)
+          const writes = trackHistoryWrites(endpoints)
           try {
             const outcome = await send(id, signal, landed)
             if (!signal.aborted) answered = outcome.kind === 'saved'

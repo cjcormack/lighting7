@@ -161,8 +161,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | Curves and storage | in review | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
 | 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
 | 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | [#655](https://github.com/cjcormack/lighting7/pull/655) | 8fa338b0 |
-| 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | | |
-| 5 | Editing lanes | planned | | | |
+| 4 | The Transition tab, read-only | in review | `t3/cue-transitions-session-4-the-transition` | [#656](https://github.com/cjcormack/lighting7/pull/656) | a4b7ba36 |
+| 5 | Editing lanes | in review | `t3/cue-transitions-session-5-editing-lanes` | | |
 | 6 | Order and colour path | planned | | | |
 | 7 | FX in and FX out | planned | | | |
 | 8 | Shapes, copying and Claude's tools | planned | | | |
@@ -325,6 +325,9 @@ those steps the lanes' times.
 - **Docs:** `docs/api-reference.md`, `docs/cue-stacks-engineering.md`, `docs/undo-engineering.md` for the
   labels, `frontend/docs/ui-show.md`; a `manual-validation.md` row on touch.
 - **Checks:** `routes.*`, `history.*`; `npm run check:quick`.
+- **Corrected in the building:** the three ops also take `entryId` and `fromEntryId`, since a cue in two places is gone to
+  from two. A stretch of a cue with no lanes moves only its fade, so a batch's `before` and `restore` carry `fadeDurationMs`.
+  FX lanes are not edited in the tab until session 7 plays them. *Stretch all* waits for the desk, which alone knows the length.
 
 ### Session 6 — Order and colour path
 

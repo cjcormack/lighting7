@@ -168,7 +168,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Trigger | Cues, database | the soak's show load run again |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Ready | DMX | investigation only: log what the desk was doing when a snap write waits over 20 ms; not a go-ahead to skip the changer pool |
-| [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
+| [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs one row of a snap cue to fade, set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
 | [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before a stop without shutdown hooks (the Windows tray *Quit*, an update, a backend killed after 5 s) comes back as it was before |
@@ -3246,8 +3246,11 @@ The Values grid (`components/cues/editor/CueValuesGrid.tsx`) writes a cue's own 
 its flush keeps every row's `fadeDurationMs` and `sortOrder` as they are (`applyCueRowEntries`); a row
 it creates has none. Record and the MCP tools still set a fade. Deliberately out of the session (plan
 §8). The row's move-in-dark flag this item also named is gone: Move in dark is a stack's and a cue's
-setting now (move-in-dark plan D3, D13), set in the Cue tab. **Trigger**: an operator needs a per-row
-fade set from the Show view rather than by re-recording. **Then**: a fade in seconds in the cell
+setting now (move-in-dark plan D3, D13), set in the Cue tab. A lane
+of the cue's transition now times one fixture's level, colour, position or beam (cue-transitions plan
+session 5), a snap cue's included, so what is left is one row timed apart from the others of its kind on
+the same fixture. **Trigger**: an operator needs one row of a snap cue to fade, set
+from the Show view rather than by re-recording, where a lane for its kind would fade too much. **Then**: a fade in seconds in the cell
 editor's read-out area for an own row, written through the same `CueRowStore` flush as a third kind of
 draft entry.
 

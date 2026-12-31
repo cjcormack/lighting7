@@ -169,7 +169,7 @@ first write and after its last — the source, the window, the request id and th
   entry's records, within 1.5 s of its last write, folds into it: a dragged pad, a nudged park, the cue
   editor's flushes, a create and the rename that follows it.
   A request that calls `historyOwnEntry()` (`WriteOrigin.ownEntry`) is never merged: its commit folds
-  into no entry, and its entry (`HistoryEntry.alone`) takes no later request's. `timeline/edit` calls it,
+  into no entry, and its entry (`HistoryEntry.alone`) takes no later request's, but for its own gesture's (below). `timeline/edit` calls it,
   since each Timeline gesture is one Undo (timeline-rig plan D23), and so does any write with a change
   id (below), since changes held through a stall arrive together and are still one gesture each.
 - **One gesture saved as it goes.** A write whose `X-Change-Gesture` is the newest entry's
@@ -189,6 +189,11 @@ entry of a cue added or deleted with it; other stack entries are their stack's. 
 fields are unchanged but whose embedded rows moved counts those (*Look “Warm wash”: 4 values*).
 A record's own name is its `name`, else its `title` (a bookmark's), `label`, `key` or cue number.
 `RecordLabelerTest` holds every record folder but the logs to a name.
+
+A `timeline/edit` that changes one cue's transition and nothing else names its own entry by what it did
+(`routes/transitionEditLabel.kt`): *Q13: Colour starts at 1.5s*, *Q13: Intensity up · Front runs from 2s to 5s*,
+*Q13: Beam uses the cue's*, *Q13: 3 lanes changed*, *Q13: Stretched to 8s*. Arrow taps close together are one gesture,
+so one entry, under the last one's name.
 
 ### Untracked writes (D14)
 
