@@ -5,20 +5,36 @@ import { Children, createRef, isValidElement } from 'react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TransitionEditOp } from '@/api/stackTimelineApi'
-import type { CueTransition } from '@/api/transitionApi'
+import type { CueTransition, TransitionFrames } from '@/api/transitionApi'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import { cueRow, markerRow, stackRow } from '@/test/cueEntries'
-import { TRANSITION_FX_LANES, TRANSITION_LANES, transitionRead, transitionReadWithFx } from '@/test/transition'
+import { TRANSITION_FX_LANES, TRANSITION_LANES, transitionFrames, transitionRead, transitionReadWithFx } from '@/test/transition'
 
 let READ: CueTransition | undefined
 let STACK: CueStack
 const asked = vi.fn()
+let FRAMES: TransitionFrames
+const framesAsked = vi.fn()
+const played = vi.fn()
+let playAnswer: () => Promise<unknown>
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@/store/cueStacks', () => ({
   useCueTransitionQuery: (arg: unknown) => {
     asked(arg)
     return { currentData: READ, isError: false }
   },
+  useCueTransitionFramesQuery: (_: unknown, { skip }: { skip: boolean }) => {
+    framesAsked(!skip)
+    return { currentData: skip ? undefined : FRAMES }
+  },
+  usePlayCueTransitionMutation: () => [
+    (args: unknown) => {
+      played(args)
+      return { unwrap: () => playAnswer() }
+    },
+  ],
   useProjectCueStackListQuery: () => ({ data: [STACK] }),
   useEditCueStackTimelineMutation: () => [
     (args: { ops: TransitionEditOp[]; gesture?: string }) => {
@@ -61,7 +77,10 @@ vi.mock('@/components/ui/select', () => ({
 }))
 
 import { applyServerRunState, runnerSlice } from '@/store/runnerSlice'
+import { saveQueue } from '@/lib/saveQueue'
 import { sentValues } from '@/lib/saveQueue/sentValues'
+import { stagePlayheadOver } from '@/lib/transition/stagePlayhead'
+import { resetVisSourceStore, showCueOnStage } from '@/hooks/useVisSource'
 import { CueTransitionTab } from './CueTransitionTab'
 
 const makeCue = (over: Partial<Cue> = {}): Cue =>
@@ -92,6 +111,13 @@ const FRONT = 'UP|group|front'
 
 beforeEach(() => {
   asked.mockReset()
+  framesAsked.mockReset()
+  played.mockReset()
+  toastError.mockReset()
+  playAnswer = async () => ({ stackId: 7, entryId: 102, fromEntryId: 101 })
+  FRAMES = transitionFrames()
+  resetVisSourceStore()
+  saveQueue.reset()
   notSaved.mockReset()
   openUnlock.mockReset()
   openCopyTiming.mockReset()
@@ -225,6 +251,161 @@ describe('CueTransitionTab', () => {
       expect(playhead()).not.toHaveAttribute('data-running')
       act(() => void store.dispatch(go(7_000, { activeCueId: 3, activeEntryId: 103 })))
       expect(playhead()).not.toHaveAttribute('data-running')
+    })
+  })
+
+  it('says a cue alone in a looping stack goes from nothing', () => {
+    STACK = { ...STACK, loop: true, cues: STACK.cues.filter((c) => c.entryId === 102) }
+    READ = transitionRead({ fromEntryId: null })
+    draw()
+    expect(screen.getByRole('option', { name: 'Nothing, as the first cue' })).toBeInTheDocument()
+  })
+
+  describe('the Stage view', () => {
+    it('is left alone until Show on stage is lit for this cue, then follows the playhead until the tab goes', () => {
+      const { unmount } = draw()
+      expect(framesAsked).not.toHaveBeenCalledWith(true)
+      act(() => showCueOnStage({ kind: 'entry', entryId: 103 }))
+      expect(stagePlayheadOver(102)).toBeNull()
+      act(() => showCueOnStage({ kind: 'entry', entryId: 102 }))
+      expect(stagePlayheadOver(102)).toEqual({ entryId: 102, frames: FRAMES, atMs: 0 })
+      expect(document.querySelector('[data-stage-note]')).toHaveTextContent('Running FX aren’t drawn there.')
+      fireEvent.keyDown(slider(), { key: 'ArrowRight', shiftKey: true })
+      expect(stagePlayheadOver(102)?.atMs).toBe(1_000)
+      unmount()
+      expect(stagePlayheadOver(102)).toBeNull()
+    })
+  })
+
+  describe('Play', () => {
+    let step: ((now: number) => void) | undefined
+    let clock: { mockRestore: () => void }[]
+    beforeEach(() => {
+      clock = [
+        vi.spyOn(performance, 'now').mockReturnValue(10_000),
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => {
+          step = fn
+          return 1
+        }),
+        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
+          step = undefined
+        }),
+      ]
+    })
+    afterEach(() => clock.forEach((spy) => spy.mockRestore()))
+    const tick = (now: number) => act(() => step?.(now))
+    const at = () => playhead().getAttribute('data-playhead')
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+    it('moves the playhead from where it is to the end, and from the GO again after, sending nothing', () => {
+      draw(makeCue(), { readOnlyReason: 'The show is locked' })
+      fireEvent.keyDown(slider(), { key: 'ArrowRight', shiftKey: true })
+      press('Play')
+      tick(12_000)
+      expect(at()).toBe('3000')
+      tick(20_000)
+      expect(at()).toBe('7000')
+      expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled()
+      press('Play')
+      tick(10_500)
+      expect(at()).toBe('500')
+      expect(played).not.toHaveBeenCalled()
+    })
+
+    it('goes to the end of the frames while the Stage view draws them, where another stack makes the GO longer', () => {
+      FRAMES = transitionFrames({ lengthMs: 12_000 })
+      draw()
+      act(() => showCueOnStage({ kind: 'entry', entryId: 102 }))
+      press('Play')
+      tick(21_000)
+      expect(at()).toBe('11000')
+      tick(30_000)
+      expect(at()).toBe('12000')
+      expect(stagePlayheadOver(102)?.atMs).toBe(12_000)
+    })
+
+    it('gives way to a GO of this transition, and does not go on after it', () => {
+      const { store } = draw()
+      const run = (over: object) => act(() => void store.dispatch(applyServerRunState({
+        stackId: 7, activeCueId: 2, activeEntryId: 102, nextCueId: 3, transition: true, fadeDurationMs: 5_000, transitionDurationMs: 7_000,
+        fadeElapsedMs: 3_500, autoAdvance: false, autoAdvanceDelayMs: null, ...over,
+      } as unknown as Parameters<typeof applyServerRunState>[0])))
+      press('Play')
+      tick(11_000)
+      run({})
+      expect(at()).toBe('3500')
+      expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled()
+      run({ activeCueId: 3, activeEntryId: 103, fadeElapsedMs: 0 })
+      tick(12_000)
+      expect(at()).toBe('3500')
+      expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled()
+    })
+
+    it('stops where it is on Stop, and where it is put on a scrub', () => {
+      draw()
+      press('Play')
+      tick(12_000)
+      press('Stop')
+      expect(step).toBeUndefined()
+      expect(at()).toBe('2000')
+      press('Play')
+      fireEvent.keyDown(slider(), { key: 'Home' })
+      expect(step).toBeUndefined()
+      expect(at()).toBe('0')
+    })
+  })
+
+  describe('Play on the rig', () => {
+    const press = (name = 'Play on the rig') => fireEvent.click(screen.getByRole('button', { name }))
+
+    it('plays from the cue chosen, once the edits before it are saved', async () => {
+      let save = (_: unknown) => {}
+      answer = () => new Promise((resolve) => (save = resolve))
+      draw()
+      fireEvent.change(screen.getByLabelText('From cue'), { target: { value: '103' } })
+      const bar = lane(FRONT).querySelector('button')!
+      fireEvent.click(bar)
+      fireEvent.keyDown(bar, { key: 'ArrowRight' })
+      press()
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(played).not.toHaveBeenCalled()
+      await act(async () => save({ changed: [2], released: [], before: [], edited: [] }))
+      await waitFor(() => expect(played).toHaveBeenCalledWith({ projectId: 1, stackId: 7, entryId: 102, fromEntryId: 103, confirm: false }))
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it('asks before it takes another cue off, and plays once told to', async () => {
+      playAnswer = () => Promise.reject({ status: 409, data: { error: 'Q9 is on stage from this stack.', code: 'WOULD_TAKE_OFF' } })
+      draw()
+      press()
+      const confirm = await screen.findByRole('alertdialog')
+      expect(confirm).toHaveTextContent('Q9 is on stage from this stack.')
+      expect(toastError).not.toHaveBeenCalled()
+      playAnswer = async () => ({})
+      press()
+      await waitFor(() => expect(played).toHaveBeenLastCalledWith(expect.objectContaining({ confirm: true })))
+    })
+
+    it('says why the desk refused it', async () => {
+      playAnswer = () => Promise.reject({ status: 409, data: { error: 'The show is running.', code: 'RUN_UNDER_WAY' } })
+      draw()
+      press()
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith('The transition was not played', expect.objectContaining({ description: 'The show is running.' })))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+    })
+
+    it('asks to unlock while the show is locked', () => {
+      const onRequestUnlock = vi.fn()
+      draw(makeCue(), { readOnlyReason: 'The show is locked', onRequestUnlock })
+      press()
+      expect(openUnlock).toHaveBeenCalledWith(onRequestUnlock)
+      expect(played).not.toHaveBeenCalled()
+    })
+
+    it('is not offered off the running show', () => {
+      READ = transitionRead({ rigLoaded: false, lengthMs: null })
+      draw()
+      expect(screen.queryByRole('button', { name: /Play/ })).toBeNull()
     })
   })
 

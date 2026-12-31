@@ -83,6 +83,8 @@ class CueStackManager(
         // stack still holds its cue, and its next GO fires the entry that followed it. Set in place,
         // like the fields above, so a timer another thread is attaching lands on the live instance.
         @Volatile var detachedAt: EntryPlace? = null,
+        /** The live entry was gone to without its follow, whatever is stored for it. */
+        val followWithheld: Boolean = false,
     )
 
     private val activeStacks = ConcurrentHashMap<Int, ActiveStackState>()
@@ -324,8 +326,12 @@ class CueStackManager(
         fireEvents: Boolean = true,
         setTempo: Boolean = true,
         operator: Boolean = true,
+        /** True leaves the entry's follow unarmed. */
+        withholdFollow: Boolean = false,
     ): ActivateResult = goSpan(stackId) { span, started ->
-        land(state, stackId, entryId, scope, fireEvents, setTempo, operator, span, started) { readGo(state, stackId, entryId) }
+        land(state, stackId, entryId, scope, fireEvents, setTempo, operator, span, started) {
+            readGo(state, stackId, entryId).let { if (withholdFollow) it.withoutFollow() else it }
+        }
     }
 
     /** The `cue.go` transaction around [block], which is handed its span and when it started, before the GO's read. */
@@ -352,7 +358,9 @@ class CueStackManager(
         read: () -> GoRead,
     ): ActivateResult {
         span?.setData("cue.entry_id", entryId)
-        return activate(state, stackId, entryId, scope, fireEvents, setTempo, operator, read())
+        val go = read()
+        endPlay(stackId)
+        return activate(state, stackId, entryId, scope, fireEvents, setTempo, operator, go)
             .also { DeskMetrics.global.cueGo.record((System.nanoTime() - started) / 1_000_000.0) }
     }
 
@@ -363,7 +371,18 @@ class CueStackManager(
     private data class StackGo(val band: StackRanks.Band, val replaces: Boolean, val isPlayhead: Boolean)
 
     /** Everything a GO onto one entry reads before its light. */
-    private class GoRead(val cueData: CueApplyData, val moveInDark: MoveInDarkService.Go, val stack: StackGo)
+    private class GoRead(
+        val cueData: CueApplyData,
+        val moveInDark: MoveInDarkService.Go,
+        val stack: StackGo,
+        val followWithheld: Boolean = false,
+        /** The GO puts its scenery in place at once. */
+        val snapsScenery: Boolean = false,
+    ) {
+        fun withoutFollow() = GoRead(cueData.copy(autoAdvance = false), moveInDark, stack, followWithheld = true)
+
+        fun snapped() = GoRead(cueData.copy(fadeDurationMs = null, transition = emptyList()), moveInDark, stack, followWithheld, snapsScenery = true)
+    }
 
     /**
      * [goRead] in a transaction of its own on the show lane ([DbLane.showRead]), which never waits for a
@@ -418,6 +437,74 @@ class CueStackManager(
      */
     @Volatile var continueToNextStack: ((Int) -> ActivateResult?)? = null
 
+    private companion object {
+        /** How long a transition tried out holds on the cue it goes from. */
+        const val PLAY_HOLD_MS = 500L
+    }
+
+    /** One [playTransition] whose GO to its cue is still to come. */
+    private class Play {
+        @Volatile var job: Job? = null
+    }
+
+    private val plays = ConcurrentHashMap<Int, Play>()
+
+    /**
+     * Try out going to [entryId] on stage: [stackId] snaps to [fromEntryId], or stops where that is null, holds
+     * there for [PLAY_HOLD_MS], then goes to [entryId] on its lanes. Neither GO fires events or starts a follow.
+     *
+     * Another press on the stack starts it again. Any GO or stop of the stack ends it, as does a show starting or
+     * the entry going, and what is on stage then stays.
+     */
+    fun playTransition(state: State, stackId: Int, entryId: Int, fromEntryId: Int?, scope: CoroutineScope = GlobalScope) {
+        val play = Play()
+        plays.put(stackId, play)?.job?.cancel()
+        try {
+            if (fromEntryId != null) {
+                playGo(state, stackId, fromEntryId, scope, { plays[stackId] === play }) { it.snapped() }
+            } else if (isStackActive(stackId) || crossfades.isReleasing(stackId)) {
+                val started = DbLane.showRead { transaction(state.database) { isShowStarted(stackId) } }
+                if (!started && plays[stackId] === play) takeOff(stackId, state, snapsScenery = true)
+            }
+        } catch (e: Exception) {
+            plays.remove(stackId, play)
+            throw e
+        }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            delay(PLAY_HOLD_MS)
+            try {
+                playGo(state, stackId, entryId, scope, { plays.remove(stackId, play) }) { it }
+            } catch (e: Exception) {
+                logger.warn("stack {}: its transition was not played — {}", stackId, e.message)
+            } finally {
+                plays.remove(stackId, play)
+            }
+        }
+        play.job = job
+        if (plays[stackId] === play) job.start() else job.cancel()
+    }
+
+    /** One of a play's two GOs, which lands only where [claims] still says so once it is read and no show has started. */
+    private fun playGo(state: State, stackId: Int, entryId: Int, scope: CoroutineScope, claims: () -> Boolean, change: (GoRead) -> GoRead) =
+        goSpan(stackId) { span, _ ->
+            span?.setData("cue.entry_id", entryId)
+            val read = DbLane.showRead { transaction(state.database) {
+                if (isShowStarted(stackId)) null else goRead(stackId, entryId)
+            } }
+            if (read == null || !claims()) return@goSpan
+            activate(state, stackId, entryId, scope, fireEvents = false, setTempo = true, operator = true, change(read.withoutFollow()))
+        }
+
+    /** Whether [stackId]'s show has a playhead. Must run inside a transaction. */
+    private fun isShowStarted(stackId: Int): Boolean = DaoCueStack.findById(stackId)?.project?.activeStackId != null
+
+    private fun endPlay(stackId: Int) {
+        plays.remove(stackId)?.job?.cancel()
+    }
+
+    /** The show is closing: no play goes on to its cue. */
+    fun endPlays() = plays.keys.toList().forEach(::endPlay)
+
     private fun activate(
         state: State,
         stackId: Int,
@@ -428,8 +515,6 @@ class CueStackManager(
         operator: Boolean,
         read: GoRead,
     ): ActivateResult {
-        val cueData = read.cueData
-        val moveInDarkGo = read.moveInDark
         val stackGo = read.stack
 
         // Its place first, so a full band refuses the GO before anything moves.
@@ -438,7 +523,7 @@ class CueStackManager(
                 .also { starting += stackId }
         }
         val (result, goFade) = try {
-            activatePlaced(state, stackId, entryId, scope, fireEvents, setTempo, operator, cueData, moveInDarkGo, stackGo, moved)
+            activatePlaced(state, stackId, entryId, scope, fireEvents, setTempo, operator, read, moved)
         } catch (e: Exception) {
             // A GO that failed before the stack was live leaves it nowhere.
             if (!activeStacks.containsKey(stackId) && !crossfades.isReleasing(stackId)) applyRankChanges(holds.ranks.remove(stackId))
@@ -470,11 +555,12 @@ class CueStackManager(
         fireEvents: Boolean,
         setTempo: Boolean,
         operator: Boolean,
-        cueData: CueApplyData,
-        moveInDarkGo: MoveInDarkService.Go,
-        stackGo: StackGo,
+        read: GoRead,
         moved: Map<Int, StackRanks.Place>,
     ): Pair<ActivateResult, GoFade?> {
+        val cueData = read.cueData
+        val moveInDarkGo = read.moveInDark
+        val stackGo = read.stack
         // A stopped stack's release runs on beside this GO's fade, its cues going on down from where
         // they stand (D2). A live stack's crossfade is what a GO with a fade starts from ([CueCrossfadeDriver.interrupt]);
         // a snap or a re-fire cancels it, the driver dropping the abandoned outgoing cue's Layer 4 rows
@@ -630,6 +716,7 @@ class CueStackManager(
             // Only a real fade has elapsed time to report. On the snap path the cue is already at
             // full level, and a non-null start would have every client animate a fade that never happened.
             fadeStartedAtMs = if (incomingFades || outgoingFades) start.wallMs else null,
+            followWithheld = read.followWithheld,
         )
         // A reload's re-GO is not a start.
         if (existingState == null && operator) state.showOn.stackStarted()
@@ -664,7 +751,9 @@ class CueStackManager(
         runState.publishRunState(state, stackId, transition = true)
         // And the scenery: the stack's set and its entries down to this one, tracked from the top
         // of the list, with this cue's own changes moving on their clocks (stage-view plan session 8).
-        state.followOn.submit("scenery of a GO on stack $stackId") { state.sceneryService.onEntryLive(stackId, entryId, cueData.cueId) }
+        state.followOn.submit("scenery of a GO on stack $stackId") {
+            state.sceneryService.onEntryLive(stackId, entryId, cueData.cueId, read.snapsScenery)
+        }
         followed?.let { state.followOn.submit("the end of a GO on stack $stackId", it) }
 
         return ActivateResult(
@@ -815,6 +904,7 @@ class CueStackManager(
         started: Long,
     ): ActivateResult {
         val (target, end, isPlayhead) = step
+        endPlay(stackId)
         // A GO that lands no new cue on the playhead's stack is still the playhead's GO.
         val playheadGo = operator && direction == AdvanceDirection.FORWARD && isPlayhead
 
@@ -921,6 +1011,11 @@ class CueStackManager(
      * @return Number of effects removed
      */
     fun deactivateStack(stackId: Int, appState: State): Int {
+        endPlay(stackId)
+        return takeOff(stackId, appState)
+    }
+
+    private fun takeOff(stackId: Int, appState: State, snapsScenery: Boolean = false): Int {
         val stackState = activeStacks.remove(stackId)
         stackState?.autoAdvanceJob?.cancel()
         // Cancelling also drops the mid-flight crossfade's outgoing assignments, if no hold has them.
@@ -931,7 +1026,7 @@ class CueStackManager(
         } ?: 0
         settleIfHeld(cancelledInto)
         applyRankChanges(holds.ranks.remove(stackId))
-        return removed + afterStop(appState, stackId)
+        return removed + afterStop(appState, stackId, snapsScenery)
     }
 
     /**
@@ -945,7 +1040,17 @@ class CueStackManager(
      */
     fun stopStack(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): Int = stop(state, stackId, scope, atEnd = false)
 
+    /**
+     * [stopStack] where [stackId] is running, else only the end of a [playTransition] still to bring it on. Answers
+     * whether it was running.
+     */
+    fun stopIfRunning(state: State, stackId: Int): Boolean {
+        endPlay(stackId)
+        return isStackActive(stackId).also { running -> if (running) stopStack(state, stackId) }
+    }
+
     private fun stop(state: State, stackId: Int, scope: CoroutineScope, atEnd: Boolean): Int {
+        endPlay(stackId)
         if (!activeStacks.containsKey(stackId)) {
             return if (crossfades.isReleasing(stackId)) 0 else deactivateStack(stackId, state)
         }
@@ -961,7 +1066,8 @@ class CueStackManager(
      * [deactivateStack]'s snap.
      */
     private fun release(state: State, stackId: Int, fade: GoFade, scope: CoroutineScope, pacedBy: Int? = null): Int {
-        if (fade.durationMs <= 0) return deactivateStack(stackId, state)
+        endPlay(stackId)
+        if (fade.durationMs <= 0) return takeOff(stackId, state)
         val stackState = activeStacks.remove(stackId) ?: return 0
         // A follow releasing the stack runs in this job, past its last suspension: cancelling it is harmless.
         stackState.autoAdvanceJob?.cancel()
@@ -1071,7 +1177,7 @@ class CueStackManager(
     }
 
     /** What every stop does once the stack's own cues are let go: its cue-less FX, standby, scenery and the arm. */
-    private fun afterStop(appState: State, stackId: Int): Int {
+    private fun afterStop(appState: State, stackId: Int, snapsScenery: Boolean = false): Int {
         val removed = fxEngine.removeFxForCueStack(stackId)
         moveInDark?.onStackStopped(stackId)
         // A stopped stack has nothing on deck: the standby went with it. Published after the
@@ -1079,12 +1185,15 @@ class CueStackManager(
         runState.consumeStandby(stackId)
         runState.publishRunState(appState, stackId)
         // The stack's set and its cues' scenery let go.
-        appState.followOn.submit("scenery of stack $stackId stopping") { appState.sceneryService.onStackStopped(stackId) }
+        appState.followOn.submit("scenery of stack $stackId stopping") { appState.sceneryService.onStackStopped(stackId, snapsScenery) }
         // And the desk's arm: a stack stopping is a stop (stage-view plan session 9, D16).
         appState.effectsService.onStackStopped(stackId)
         appState.showOn.stackStopped()
         return removed
     }
+
+    /** The live stacks whose live entry was gone to without its follow. */
+    fun followsWithheld(): Set<Int> = activeStacks.values.filter { it.followWithheld }.mapTo(HashSet()) { it.stackId }
 
     /** The entry live in [stackId], or null if the stack is not active. */
     fun getActiveEntryId(stackId: Int): Int? = activeStacks[stackId]?.activeEntryId
@@ -1136,7 +1245,7 @@ class CueStackManager(
      * production resumes a paused stack today; it is kept because a surface RESUME binding is the
      * obvious next caller and deleting half a pause/resume pair is worse than an unused half. No-op if:
      * - the stack isn't active
-     * - the live entry has no `autoAdvance` or no `autoAdvanceDelayMs`
+     * - the live entry has no `autoAdvance` or no `autoAdvanceDelayMs`, or was gone to without its follow
      * - an auto-advance timer is already running (we don't stack timers)
      *
      * The fresh delay starts from *now* — we don't track remaining time from the original
@@ -1145,7 +1254,7 @@ class CueStackManager(
      */
     fun resumeAutoAdvance(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): Boolean {
         val stackState = activeStacks[stackId] ?: return false
-        if (stackState.autoAdvanceJob?.isActive == true) return false
+        if (stackState.followWithheld || stackState.autoAdvanceJob?.isActive == true) return false
 
         val cueConfig = transaction(state.database) {
             val entry = DaoCueStackEntry.findById(stackState.activeEntryId) ?: return@transaction null

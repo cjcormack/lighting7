@@ -981,6 +981,13 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   - **Drawing.** `drawnWith` (`lib/transition/edit.ts`) puts the cue's lanes, unsaved ones and a drag's draft included, over the desk's read by
     the desk's own rule, so what inherits moves with its lane; the desk's next read settles it. A gesture keeps the read it began on
     until it ends, so another window's edit moves no bar under the pointer. It writes once, on release or key up (`useTransitionEdits`).
+  - **Play** (`TransitionPlayback.tsx`) moves the playhead alone, from where it stands, or the GO once at the end, to the last lane's or scenery's end, or the desk's frames' where the Stage view draws them and another stack makes the GO longer; *Stop*, a scrub or a
+    real GO of this transition ends it. It sends nothing, so it works locked.
+  - **Play on the rig** (`usePlayCueTransitionMutation`) has the desk run the real transition, with no events and no follow, once every edit before it is saved
+    (`saveQueue.after`). `WOULD_TAKE_OFF` asks, with the desk's words; any other refusal is a toast. Locked, it asks to unlock.
+  - **The Stage view is at the playhead** while *Show on stage* is lit for this cue: the tab reads the frames once an edit (`useCueTransitionFramesQuery`,
+    `lib/transition/frames.ts`), puts its playhead in `lib/transition/stagePlayhead.ts`, and the `edit` source draws it (`docs/stage-vis-engineering.md` §"The fifth source: Cue in edit"). FX are not
+    drawn there, and the tab says so.
   - **Warnings:** a follow that fires before the last lane ends, and a head the follow leaves too little time to move in the dark (`tooQuick`).
   - **Locked**, or with saves paused, it reads; a drag, a key or a press on a field asks to unlock. On a phone bars do not drag, and the fields do the editing.
 - **Speed masters** (`editor/CueSpeedMasters.tsx`, venue-visit plan S16, D20) are the masters the cue

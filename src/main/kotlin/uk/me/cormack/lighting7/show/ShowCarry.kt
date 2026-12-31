@@ -27,6 +27,8 @@ class ShowCarry internal constructor(
     val values: Map<Universe, Map<Int, UByte>>,
     /** Each live stack and its live entry, as (stackId, entryId), to GO again (cue model plan P2). */
     val liveEntries: List<Pair<Int, Int>>,
+    /** The [liveEntries]' stacks gone to without their follow (`CueStackManager.playTransition`), which stay so. */
+    val followsWithheld: Set<Int>,
     /** Each armed standby, stack → entry, to arm again after the GOs (which consume it). */
     val standbys: Map<Int, Int>,
     /** The live stacks the playhead left, kept on stage until its next GO (`CueStackManager.holdUntilPlayheadGo`). */
@@ -82,6 +84,7 @@ class ShowCarry internal constructor(
             liveEntries = show.cueStackManager.getActiveStackIds().mapNotNull { stackId ->
                 show.cueStackManager.getActiveEntryId(stackId)?.let { stackId to it }
             },
+            followsWithheld = show.cueStackManager.followsWithheld(),
             standbys = show.cueStackManager.runState.armedStandbys(),
             heldForPlayheadGo = show.cueStackManager.heldUntilPlayheadGo(),
             releasedAtEnd = show.cueStackManager.runState.releasedAtEndStacks(),

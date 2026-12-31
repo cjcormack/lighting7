@@ -857,7 +857,7 @@ by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. C
 
 A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
 everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
-it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
+it (cue-transitions plan, `docs/plans/completed/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
 
 They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
 `TransitionLaneDto`):
@@ -1505,10 +1505,11 @@ arming client-side.
 
 `routes/cuePreview.kt`, and it is reuse end to end:
 
-1. **Retained rows** — `CueAssignmentLayer.assignmentsExcludingCues(holds.cuesHeldOnlyBy(stackId)
-   + cueId)`: every published cue but the ones only this stack holds, because a GO releases this
+1. **Retained rows** — `rowsStaying(show, holds.cuesHeldOnlyBy(stackId) + cueId)`: every held cue
+   but the ones only this stack holds, because a GO releases this
    stack's hold and nothing else. A cue another stack or a loose press also holds stays on stage
-   through the GO (D3), so it is retained — and so is a cue held loose with no stack at all. The
+   through the GO (D3), so it is retained — and so is a cue held loose with no stack at all. A cue
+   nothing holds is only fading out, so it is left out. The
    previewed cue's own published rows go too: its incoming rows stand in for them. The rows carry
    their *stored* weight (always 1.0 — live crossfade progress lives in `CueFades`), so a cue
    caught mid-crossfade is previewed settled, which is what a preview wants. The incoming cue
@@ -1543,12 +1544,46 @@ runs (`SceneryService.preview`), so a preview and the GO that follows cannot dis
 `previewCueLook` in `routes/cuePreview.kt`, show-cue-editing plan §3.7). The Stage view's *Cue in
 edit* draws a loose cue, or a cue opened from none of its places, through it. It composes the cue as
 stored, as a loose press would land it on its first hold: at `CueHolds.nextLoosePriority()`, above
-every stack and every earlier press, and over every published cue but its own rows, since a press
+every stack and every earlier press, and over every held cue but its own rows, since a press
 releases nothing. `SceneryService.previewLoose` adds the cue as its own one-cue track. Both routes
 share one composition (`composePreview`), so neither can drift from the other or from the GO or first
 press that brings the cue on (`CuePreviewRouteTest`). A press of a cue already held only restamps it
 and keeps its published rows (§"Edited since GO and Update stage"), while the preview draws the stored
 edit, which is what *Cue in edit* wants. 404 for a cue the project lacks.
+
+### Transition frames
+
+`GET …/cue-stacks/{sid}/transition/frames?entryId=&fromEntryId=` (`routes/cueTransitionFrames.kt`) is the preview at up to 121
+moments of the GO the transition read describes, for the Transition tab to draw on the Stage view with no request a frame. It
+composes the rows the GO would publish through the crossfade's own `CueFades` and `TransitionPlan`, so a frame is what the stage
+shows at that instant (`CueTransitionFramesRouteTest` holds one against the other).
+
+`{lengthMs, frameCount, still, moving, levels, scenery}`: the frames are evenly spaced, the first at the GO and the last with
+the cue it leaves gone, never closer than 16 ms; a snap has one. `still` is the channels that hold one level throughout, `moving`
+the rest, and `levels` base64 of `frameCount × moving` bytes, frame after frame. `scenery` is the preview's, each move `from` the cue it
+goes from and over its own `durationMs`, which may outlast the frames.
+
+- **It starts from the cue it goes from, settled**, whatever the stack is on: from another cue than the one live, that is not
+  what a GO now would do.
+- **An attribute only the cue it leaves sets falls to its rest in the last frame**, where the preview would leave it out.
+- **It lasts as long as the GO would beside what else is on stage**, which can be longer or shorter than the transition read's
+  `lengthMs`: a colour both the cue and another stack set crosses, where from nothing it lands at once.
+- **A cue something else holds** is up throughout, one on its way out is not drawn, and a head Move in dark has in place is there from the first frame.
+- No FX is drawn, in or out, as in the preview. A strobe level an FX lends a lane is counted, as on a GO.
+
+### Play on the rig
+
+`POST …/cue-stacks/{sid}/transition/play` `{entryId, fromEntryId?, confirm?}` tries a transition out on stage, outside the show
+(`CueStackManager.playTransition`, `routes/cueTransitionPlay.kt`): a snap GO to the entry it goes from, half a second there, then a GO to
+the entry on its lanes. A stack's first cue goes from the stack stopped. Both GOs run the cues' scripts and set their tempo, as any
+GO does, and neither fires an event or arms a follow, nor does a reload arm one for the entry it left live
+(`ShowCarry.followsWithheld`); the stack's next GO does. The snap puts scenery in place at once too. The show's playhead does not move, and no run hears of it.
+
+- **Refused** with 409 `RUN_UNDER_WAY` while the project's show is started, looked at again before the second GO, and with 409
+  `WOULD_TAKE_OFF`, naming the cue, while the stack is live on neither of the two, until `confirm`.
+- **One a stack.** Another press starts it again from the snap. Any GO, GO BACK, stop, release or removal of the stack ends it, and so
+  does the show closing: each play is a token, and its second GO runs only while its own is still the stack's.
+- An operator's, as a GO is, and as a GO is it has no remote switch: it fires nothing.
 
 ## Scenery
 

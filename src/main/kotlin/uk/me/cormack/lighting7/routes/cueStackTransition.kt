@@ -21,7 +21,6 @@ import uk.me.cormack.lighting7.fx.ExtendedColour
 import uk.me.cormack.lighting7.fx.FxChange
 import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.HeadIntensity
-import uk.me.cormack.lighting7.fx.LevelFx
 import uk.me.cormack.lighting7.fx.MoveInDarkPlanner
 import uk.me.cormack.lighting7.fx.StrobeStep
 import uk.me.cormack.lighting7.fx.TransitionPlan
@@ -30,6 +29,7 @@ import uk.me.cormack.lighting7.fx.crossColours
 import uk.me.cormack.lighting7.fx.cueGoLabel
 import uk.me.cormack.lighting7.fx.entryAbove
 import uk.me.cormack.lighting7.fx.fadesAlone
+import uk.me.cormack.lighting7.fx.lights
 import uk.me.cormack.lighting7.fx.stackTransitions
 import uk.me.cormack.lighting7.fx.transitionSeed
 import uk.me.cormack.lighting7.models.ColourPath
@@ -66,19 +66,28 @@ internal fun Route.routeApiRestCueStackTransition(state: State) {
     }
 }
 
+/** The two entries of [stack] a transition goes between, [from] null where it goes from nothing. [entries] are the stack's cue entries. */
+internal class TransitionEnds(val stack: DaoCueStack, val entries: List<DaoCueStackEntry>, val from: DaoCueStackEntry?, val to: DaoCueStackEntry)
+
 /**
- * What a GO to [entryId] of [stackId] does, from [fromEntryId], else from the entry above it; null where the
+ * The ends of a GO to [entryId] of [stackId] from [fromEntryId], else from the entry above it; null where the
  * stack lacks either. Must run inside a transaction.
  */
-internal fun cueTransitionOf(state: State, project: DaoProject, stackId: Int, entryId: Int, fromEntryId: Int?): CueTransitionDto? {
-    val show = state.show
+internal fun transitionEndsOf(project: DaoProject, stackId: Int, entryId: Int, fromEntryId: Int?): TransitionEnds? {
     val stack = stackOf(project, stackId) ?: return null
     val entries = entriesOf(stack).filter { !it.isMarker && it.cueId != null }
     val to = entries.firstOrNull { it.id.value == entryId } ?: return null
     val ordered = entries.map { CueEntryRef(it.id.value, it.cueId!!) }
     val fromId = fromEntryId ?: entryAbove(ordered, entries.indexOf(to), stack.loop)?.entryId
     val from = fromId?.let { id -> entries.firstOrNull { it.id.value == id } ?: return null }
-    return TransitionReader(state, show.takeIf { it.project.id == project.id }, stack, entries, from, to).read()
+    return TransitionEnds(stack, entries, from, to)
+}
+
+/** What a GO between [transitionEndsOf]'s ends does; null where there are none. Must run inside a transaction. */
+internal fun cueTransitionOf(state: State, project: DaoProject, stackId: Int, entryId: Int, fromEntryId: Int?): CueTransitionDto? {
+    val show = state.show
+    val ends = transitionEndsOf(project, stackId, entryId, fromEntryId) ?: return null
+    return TransitionReader(state, show.takeIf { it.project.id == project.id }, ends.stack, ends.entries, ends.from, ends.to).read()
 }
 
 /** How many steps a colour's path is sampled in, evenly over the fade's progress. */
@@ -462,13 +471,7 @@ private class TransitionReader(
         }
 
         /** The effects of either cue that light a head. */
-        private val levelFx = LevelFx { head, attribute ->
-            fun lights(effects: List<FxInstance>, cueId: Int?, before: Boolean, after: Boolean) =
-                effects.filter { show.fxEngine.covers(it, head, attribute) }.map { LevelFx.Light(cueId!!, priority = 0, before, after) }
-            lights(fx.leaving, from?.cueId, before = true, after = false) +
-                lights(fx.arriving, to.cueId, before = false, after = true) +
-                lights(fx.shared, to.cueId, before = true, after = true)
-        }
+        private val levelFx = fx.lights(show.fxEngine, from?.cueId, to.cueId!!)
 
         /** What a strobe does: the lit side's stands for the whole lane, two lit sides change half way, and one band's speeds blend. */
         private fun strobeChange(c: TransitionPlan.Changed): StrobeChange {

@@ -13,6 +13,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,6 +28,7 @@ import uk.me.cormack.lighting7.models.PaletteRowDto
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
@@ -336,6 +338,23 @@ class StackPadRoutesTest : RouteIntegrationTest() {
         assertEquals("advanced", advance.action)
         assertEquals(0, advance.released, "an advance takes nothing off")
         assertFalse(manager.isStackActive(a), "A stays stopped")
+    }
+
+    @Test
+    fun `a start in a solo bank ends a sibling stack's play that has yet to bring it on`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val a = client.createStack("Song A")
+        val cue = client.createCue("A1", a)
+        val b = client.createStack("Song B")
+        client.createCue("B1", b)
+        val (_, padB) = client.bank(solo = true, stackPad(a), stackPad(b))
+
+        manager.playTransition(state, a, state.entryIdOf(cue), fromEntryId = null)
+        assertEquals(0, client.press(padB.id).released, "nothing of A's was on")
+        delay(700)
+        assertFalse(manager.isStackActive(a))
     }
 
     /** What the programmer holds from the palettes: its layers and the palettes its values reference. */

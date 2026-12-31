@@ -516,7 +516,7 @@ class Show(
      * Rebuilt, in order: the effects the operator ran by hand (a cue's or a programmer layer's come
      * back with their owner; one on a target the reload removed is dropped); each stack's live entry,
      * GO'd again without its events or its speed masters (a GO into a cue, not this: a tap since
-     * wins) — its auto-advance timer starting again from now, and a stack held for the playhead's next GO
+     * wins) — its auto-advance timer, where it had one, starting again from now, and a stack held for the playhead's next GO
      * left stopped when the reload cleared the playhead — and each armed standby re-armed; each
      * loose hold taken again in press order, its events unfired and its masters unset; the programmer's layers and values, from the
      * store [ShowCarry] handed over. Then every patched channel is published from what now composes
@@ -564,7 +564,12 @@ class Show(
             cueStackManager.holds.ranks.restore(carry.stackRanks.filterKeys { stackId -> carry.liveEntries.any { it.first == stackId } })
             for ((stackId, entryId) in carry.liveEntries) {
                 if (stackId in stopped) continue
-                runCatching { cueStackManager.activateEntry(state, stackId, entryId, fireEvents = false, setTempo = false, operator = false) }
+                runCatching {
+                    cueStackManager.activateEntry(
+                        state, stackId, entryId, fireEvents = false, setTempo = false, operator = false,
+                        withholdFollow = stackId in carry.followsWithheld,
+                    )
+                }
                     .onFailure { logger.warn("Reload could not bring back entry {} on stack {}: {}", entryId, stackId, it.message) }
             }
             step("hold what the playhead left") {
@@ -741,6 +746,7 @@ class Show(
         flushSpeedMasterWrites()
         // The holds go with the show, and the shared `cueHolds.state` frame with them, unless the
         // next show has already written its own (`CueHolds.close`).
+        cueStackManager.endPlays()
         cueStackManager.holds.close()
         moveInDark.stop()
         showRunRecorder.stop()

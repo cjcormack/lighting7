@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { lightingApi } from '../api/lightingApi'
 import { createPushChannelSource, type PushChannelSource } from '../api/channelSource'
 import type { LiveScenery } from '../api/sceneryApi'
 import { previewScenery } from '../lib/scenery'
+import { channelsAt, frameAt, sceneryHeldAt } from '../lib/transition/frames'
+import { stagePlayheadOver, subscribeStagePlayhead } from '../lib/transition/stagePlayhead'
+import type { TransitionFrames } from '../api/transitionApi'
 import { useCurrentProjectQuery } from '../store/projects'
 import { useProjectCueNameQuery } from '../store/cues'
 import { useProjectCueStackListQuery, usePreviewCueLookQuery, usePreviewLooseCueQuery } from '../store/cueStacks'
@@ -25,8 +28,14 @@ import { useEditTarget, type EditTarget } from './useVisSource'
  * cue is the edit, at most one flush behind. Every `cueListChanged` (it names no cue) and every
  * `cuesRecomposed` naming the cue (a Look or palette under it changed) asks again, debounced at
  * [EDIT_REFETCH_DEBOUNCE_MS] so a flush's frames ask once.
+ *
+ * **While the entry's Transition tab is open in this window**, the source draws the moment under its
+ * playhead instead, from the frames the tab read (`lib/transition/stagePlayhead.ts`).
  */
 export const EDIT_REFETCH_DEBOUNCE_MS = 300
+
+/** How finely scenery follows the playhead: each step renders the stage again. */
+const SCENERY_STEP_MS = 40
 
 interface EditCueResolved {
   projectId: number | null
@@ -157,11 +166,13 @@ export function useEditCueStatus(enabled: boolean): string | null {
   const target = useEditTarget()
   const resolved = useEditCueResolved(enabled, target)
   const { isError, isSuccess } = useEditCuePreviewQuery(resolved)
+  const isAtPlayhead = useSyncExternalStore(subscribeStagePlayhead, () => stagePlayheadOver(resolved.entryId) != null)
   if (!enabled) return null
   if (target == null) return 'No cue in edit — showing output.'
   if (resolved.failed) return 'Preview unavailable — showing output.'
   if (resolved.missing) return 'The cue in edit isn’t in the show on the rig — showing output.'
   if (!resolved.settled || resolved.label == null) return 'Composing the cue in edit…'
+  if (isAtPlayhead) return `Showing the way into ${resolved.label} at the playhead, without its effects — nothing is sent.`
   if (isError) return 'Preview unavailable — showing output.'
   return isSuccess ? `Showing ${resolved.label} as stored — nothing is sent.` : `Composing ${resolved.label}…`
 }
@@ -193,9 +204,29 @@ export function useEditCueSourceState(enabled: boolean): {
   }, [enabled])
 
   const channels = ready && !isError ? data?.channels : undefined
+  const { entryId, projectId } = resolved
+  const [heldScenery, setHeldScenery] = useState<LiveScenery | null>(null)
   useEffect(() => {
-    source?.setChannels(channels ?? [])
-  }, [source, channels])
+    if (source == null) return
+    let drawn: { frames: TransitionFrames; frame: number } | null | undefined
+    const draw = () => {
+      const playhead = stagePlayheadOver(entryId)
+      if (playhead == null) {
+        if (drawn !== null) source.setChannels(channels ?? [])
+        drawn = null
+        setHeldScenery(null)
+        return
+      }
+      const { frames, atMs } = playhead
+      const frame = frameAt(frames, atMs)
+      if (drawn?.frames !== frames || drawn.frame !== frame) source.setChannels(channelsAt(frames, frame))
+      drawn = { frames, frame }
+      const next = sceneryHeldAt(frames, projectId, Math.ceil(atMs / SCENERY_STEP_MS) * SCENERY_STEP_MS)
+      setHeldScenery((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+    }
+    draw()
+    return subscribeStagePlayhead(draw)
+  }, [source, channels, entryId, projectId])
 
   // Keyed on the answer's `scenery` alone, as Next GO's is: a refetch that recomposes only the
   // channels keeps the same array under RTK Query's structural sharing, so the tabs do not replay.
@@ -209,6 +240,6 @@ export function useEditCueSourceState(enabled: boolean): {
   return {
     source,
     settled: !enabled || (source != null && resolved.settled && previewSettled),
-    scenery: enabled ? scenery : null,
+    scenery: enabled ? (heldScenery ?? scenery) : null,
   }
 }

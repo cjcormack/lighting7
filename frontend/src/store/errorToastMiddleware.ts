@@ -50,6 +50,8 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   'checkCueStackTimelineEdit', // src/components/runner/TimelineEditing.tsx, useTimelineCheck
   // Update stage's confirm draws a refused dry run (CUE_NOT_LIVE: the cue went off) and toasts a refused send itself.
   'updateCueStage', // src/components/cues/UpdateStageDialog.tsx
+  // WOULD_TAKE_OFF is an ordinary step in playing one, which its confirm asks about; it toasts the rest.
+  'playCueTransition', // src/components/cues/editor/TransitionPlayback.tsx
   'runFixtureCommand', // src/components/fixtures/FixtureCommandsMenu.tsx — toasts the refusal naming the unit and the command
   // RIG_NOT_SAFE is an ordinary step in quitting — the confirm asks about it — and the rest it shows
   // inline; *Quit without waiting* on the quit screen ignores a refusal, since the desk may have gone.

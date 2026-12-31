@@ -12,7 +12,7 @@ class PlaybackPathTest {
     fun `a GO, a stop and a standby are playback`() {
         listOf(
             "/show/activate", "/show/deactivate", "/show/advance", "/show/go-to",
-            "/cue-stacks/3/activate", "/cue-stacks/3/deactivate", "/cue-stacks/3/advance", "/cue-stacks/3/go-to", "/cue-stacks/3/standby",
+            "/cue-stacks/3/activate", "/cue-stacks/3/deactivate", "/cue-stacks/3/advance", "/cue-stacks/3/go-to", "/cue-stacks/3/standby", "/cue-stacks/3/transition/play",
             "/cues/12/apply", "/cues/12/stop", "/busk/pads/4/press", "/busk/pads/release-all",
         ).forEach { assertTrue(isPlaybackPath(base + it), it) }
         assertTrue(isPlaybackPath("/api/rest/projects/current/show/advance"))

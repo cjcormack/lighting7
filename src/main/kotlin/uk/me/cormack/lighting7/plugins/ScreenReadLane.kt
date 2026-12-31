@@ -18,6 +18,7 @@ internal val SCREEN_READ_PATHS: List<Regex> = listOf(
     "projects/\\d+/cue-stacks/\\d+",
     "projects/\\d+/cue-stacks/\\d+/move-in-dark",
     "projects/\\d+/cue-stacks/\\d+/transition",
+    "projects/\\d+/cue-stacks/\\d+/transition/frames",
     "projects/\\d+/cue-stacks/\\d+/timeline",
     "projects/\\d+/cue-stacks/\\d+/timeline/rig",
     "projects/\\d+/cue-stacks/\\d+/timeline/cues",

@@ -1,5 +1,5 @@
 import type { TransitionKind, TransitionLane } from '@/api/cuesApi'
-import type { CueTransition, TransitionRow, TransitionTimes } from '@/api/transitionApi'
+import type { CueTransition, TransitionFrames, TransitionRow, TransitionTimes } from '@/api/transitionApi'
 
 export const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', perHeadMs: 0, order: 'NORMAL', colourPath: 'STRAIGHT', ...over })
 
@@ -99,6 +99,22 @@ export function transitionRead(over: Partial<CueTransition> = {}): CueTransition
     ],
     scenery: [{ elementUuid: 'tabs', name: 'House tabs', from: { open: 0 }, to: { open: 1 }, timeMs: 4_000 }],
     dark: [{ heads: ['Spot 1'], families: ['POSITION'], startMs: 8_000, timeMs: 3_000, forEntryId: 103, forLabel: 'Q3' }],
+    ...over,
+  }
+}
+
+/** Three frames of [transitionRead]: channel 9 holds, channel 1 comes up and channel 2 goes. */
+export function transitionFrames(over: Partial<TransitionFrames> = {}): TransitionFrames {
+  return {
+    stackId: 7,
+    entryId: 102,
+    fromEntryId: 101,
+    lengthMs: 7_000,
+    frameCount: 3,
+    still: [{ universe: 0, channel: 9, value: 77 }],
+    moving: [{ universe: 0, channel: 1 }, { universe: 0, channel: 2 }],
+    levels: btoa(String.fromCharCode(51, 255, 128, 127, 204, 0)),
+    scenery: [],
     ...over,
   }
 }

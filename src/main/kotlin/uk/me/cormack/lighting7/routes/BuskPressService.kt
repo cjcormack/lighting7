@@ -199,9 +199,7 @@ internal object BuskPressService {
          * Stop every running sibling stack over its release time (busk-stack plan D6, D10); returns how
          * many. Only an *on* press calls this.
          */
-        fun stopStackSiblings(): Int = plan.stackSiblings.count { stackId ->
-            manager.isStackActive(stackId).also { running -> if (running) manager.stopStack(state, stackId) }
-        }
+        fun stopStackSiblings(): Int = plan.stackSiblings.count { stackId -> manager.stopIfRunning(state, stackId) }
 
         return when (val record = plan.record) {
             is PressRecord.Layer -> {
