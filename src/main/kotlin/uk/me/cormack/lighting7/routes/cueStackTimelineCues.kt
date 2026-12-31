@@ -25,6 +25,8 @@ import uk.me.cormack.lighting7.state.State
 internal data class StackCuesDto(
     /** The stack's rows of the cues, as `GET …/cue-stacks` lists them. */
     val rows: List<CueStackCueEntry>,
+    /** The rows of other cues whose transition starts from one of them. */
+    val rowsBelow: List<CueStackCueEntry> = emptyList(),
     /** The timeline's entries of the cues; every entry where a cue's scenery moved, which tracks down the stack. */
     val entries: List<TimelineEntryDto>,
     /** The cues' rig cells. */
@@ -85,7 +87,7 @@ internal suspend fun readStackCues(
     val entries = read { cueStackTimeline(it, project, show?.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries }
     val rigEntries = read { stackRigRead(state, it, RigScope.of(project), show, only = cues).entries }
     val whole = open.intersect(cues).map { cueId -> async(Dispatchers.IO) { openCue(state, project, cueId, show) } }
-    StackCuesDto(rows.await(), entries.await(), rigEntries.await(), moveInDark.await(), whole.awaitAll().filterNotNull())
+    StackCuesDto(rows.await().of, rows.await().below, entries.await(), rigEntries.await(), moveInDark.await(), whole.awaitAll().filterNotNull())
 }
 
 private fun openCue(state: State, project: DaoProject, cueId: Int, show: Show?): OpenCueDto? {

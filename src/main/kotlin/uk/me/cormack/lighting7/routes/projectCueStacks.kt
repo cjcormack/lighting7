@@ -31,8 +31,10 @@ import org.jetbrains.exposed.v1.core.dao.id.IdTable
 import org.jetbrains.exposed.v1.dao.with
 import uk.me.cormack.lighting7.fx.CueStackManager
 import uk.me.cormack.lighting7.fx.CueEntryRef
+import uk.me.cormack.lighting7.fx.TransitionPlan
+import uk.me.cormack.lighting7.fx.entryAbove
 import uk.me.cormack.lighting7.fx.stackEntryPositions
-import uk.me.cormack.lighting7.fx.stackTransitionLengths
+import uk.me.cormack.lighting7.fx.stackTransitions
 import uk.me.cormack.lighting7.fx.StackEntryPositions
 import uk.me.cormack.lighting7.fx.CueStackLimitException
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
@@ -47,6 +49,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
     routeApiRestCueStackTimelineEdit(state)
     routeApiRestCueStackTimelineRig(state)
     routeApiRestCueStackMoveInDark(state)
+    routeApiRestCueStackTransition(state)
 
     // GET /{projectId}/cue-stacks - List stacks + separators in show order, with cues + active cue info
     get<ProjectCueStacksResource> { resource ->
@@ -905,6 +908,8 @@ data class CueStackCueEntry(
      * its own; absent otherwise, and for a project that is not current. A GO's own is `cueRunStateChanged`'s.
      */
     val transitionDurationMs: Long? = null,
+    /** With it, when each kind it moves starts and ends, in the kinds' order: the Fade cell's picture. */
+    val transitionSpans: List<TransitionSpanDto> = emptyList(),
     val fadeCurve: String = "LINEAR",
     val cueNumber: String? = null,
     /** True when [cueNumber] was derived from position rather than typed by the operator. */
@@ -1063,15 +1068,15 @@ private class StackListContent(stacks: List<DaoCueStack>, private val state: Sta
 
     fun rowsOf(stack: DaoCueStack): List<CueStackCueEntry> {
         val entries = entriesOf(stack)
-        val lengths = if (!isCurrentProject) emptyMap() else {
-            stackTransitionLengths(state, entries.mapNotNull { e -> e.cueId?.let { CueEntryRef(e.id.value, it) } }, stack.loop, cuesById)
+        val transitions = if (!isCurrentProject) emptyMap() else {
+            stackTransitions(state, entries.mapNotNull { e -> e.cueId?.let { CueEntryRef(e.id.value, it) } }, stack.loop, cuesById)
         }
         return entries.mapIndexed { position, entry ->
             val cueId = entry.cueId
             entry.toCueStackCueEntry(
                 sceneryByCue, position, cueId?.let(cuesById::get),
                 layerCount = layerCounts[cueId] ?: 0, adHocFxCount = fxCounts[cueId] ?: 0,
-            ).copy(transitionDurationMs = lengths[entry.id.value])
+            ).let { row -> transitions[entry.id.value]?.let { row.copy(transitionDurationMs = it.lengthMs, transitionSpans = it.spans) } ?: row }
         }
     }
 
@@ -1088,9 +1093,22 @@ internal fun cueStackDetailsOf(stacks: List<DaoCueStack>, isCurrentProject: Bool
     return stacks.map { it.toCueStackDetails(isCurrentProject, state, content) }
 }
 
+/** A stack's rows [of] some cues, and those [below] one of them that its values time too. */
+internal class StackRows(val of: List<CueStackCueEntry>, val below: List<CueStackCueEntry>)
+
 /** [stack]'s rows of [cues], as its details list them. Inside a transaction. */
-internal fun stackRowsOf(state: State, stack: DaoCueStack, cues: Set<Int>, isCurrentProject: Boolean): List<CueStackCueEntry> =
-    StackListContent(listOf(stack), state, isCurrentProject).rowsOf(stack).filter { it.id in cues }
+internal fun stackRowsOf(state: State, stack: DaoCueStack, cues: Set<Int>, isCurrentProject: Boolean): StackRows {
+    val content = StackListContent(listOf(stack), state, isCurrentProject)
+    val rows = content.rowsOf(stack).filter { it.id != null }
+    val ordered = rows.map { CueEntryRef(it.entryId, it.id!!) }
+    return StackRows(
+        of = rows.filter { it.id in cues },
+        below = if (!isCurrentProject) emptyList() else rows.filterIndexed { index, row ->
+            row.id !in cues && entryAbove(ordered, index, stack.loop)?.cueId in cues &&
+                content.cuesById[row.id]?.let { TransitionPlan.plays(it.transition) } == true
+        },
+    )
+}
 
 private fun DaoCueStack.toCueStackDetails(
     isCurrentProject: Boolean,

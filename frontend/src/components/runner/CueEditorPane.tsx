@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { createSyncStore, windowStorageArea } from '@/lib/syncStore'
 import { useHeightGrip } from '@/hooks/useHeightGrip'
@@ -26,6 +27,9 @@ import { paneBlankText, type CuePaneContent } from './cuePaneContent'
  * taller than the room. ↑ / ↓ step between the floor, half and the ceiling; a double press restores
  * the default. The height is clamped **on read**: one stored on a taller window comes back when the
  * window does.
+ *
+ * The full-height button gives the pane all the sheet can spare, and a second press puts back the height
+ * it had.
  *
  * The grip and the editor are **key regions** (`data-key-region`): a key pressed in them is never
  * the sheet's. A blank state is not one, so a press on it leaves the keys with the sheet.
@@ -58,6 +62,16 @@ export const cuePaneHeightStore = createSyncStore<number | null>({
   parse: (parsed) => (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 ? parsed : null),
   storage: windowStorageArea,
 })
+
+/** The height the full-height button took the pane from, null for the default. */
+const heightBeforeFullStore = createSyncStore<number | null>({
+  key: 'cueSheet.paneHeightBeforeFull',
+  fallback: null,
+  parse: (parsed) => (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 ? parsed : null),
+  storage: windowStorageArea,
+})
+/** Taller than any column, so the pane stays full when the column grows. */
+const FULL_HEIGHT_PX = 100_000
 
 /** A dragged height, snapped to the floor or to half the column, clamped. */
 export function snapPaneHeight(raw: number, half: number, max: number): number {
@@ -148,9 +162,21 @@ export const CueEditorPane = memo(function CueEditorPane({
     },
   })
 
+  const isFull = height >= bounds.max
+  const toggleFull = () => {
+    if (isFull) {
+      const before = heightBeforeFullStore.getSnapshot()
+      cuePaneHeightStore.set(before != null && before < bounds.max ? before : null)
+    } else if (Number.isFinite(bounds.max)) {
+      heightBeforeFullStore.set(stored)
+      cuePaneHeightStore.set(FULL_HEIGHT_PX)
+    }
+  }
+  const FullIcon = isFull ? Minimize2 : Maximize2
+
   return (
     <div ref={regionRef} className="flex min-h-0 shrink-0 flex-col">
-      <div className="flex h-4 shrink-0 items-center justify-center border-t bg-muted/20" data-key-region>
+      <div className="relative flex h-4 shrink-0 items-center justify-center border-t bg-muted/20" data-key-region>
         <div
           role="separator"
           aria-orientation="horizontal"
@@ -175,6 +201,17 @@ export const CueEditorPane = memo(function CueEditorPane({
             }
           }}
         />
+        <button
+          type="button"
+          data-cue-pane-full
+          aria-pressed={isFull}
+          aria-label="Full-height cue editor"
+          title={isFull ? 'Put the cue editor back to its height' : 'Give the cue editor all the height the sheet can spare'}
+          onClick={toggleFull}
+          className="absolute right-1 inline-flex h-4 w-8 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <FullIcon className="size-3" aria-hidden />
+        </button>
       </div>
       <div
         ref={paneRef}

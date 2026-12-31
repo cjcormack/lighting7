@@ -1,0 +1,79 @@
+import type { CueTransition, TransitionTimes } from '@/api/transitionApi'
+
+const times = (startMs: number, timeMs: number, over: Partial<TransitionTimes> = {}): TransitionTimes => ({ startMs, timeMs, curve: 'LINEAR', settingsAt: 'HALF', ...over })
+
+/**
+ * The transition into entry 102 from 101 on a 5s fade: the front up on its own lane with one head apart,
+ * a colour, a position lane that moves nothing, the tabs, and a spot set in the dark for a later cue.
+ */
+export function transitionRead(over: Partial<CueTransition> = {}): CueTransition {
+  const front = { type: 'group', key: 'front' } as const
+  const lane = { target: front }
+  return {
+    stackId: 7,
+    entryId: 102,
+    cueId: 2,
+    fromEntryId: 101,
+    rigLoaded: true,
+    fadeMs: 5_000,
+    curve: 'LINEAR',
+    lengthMs: 7_000,
+    followMs: null,
+    kinds: [
+      {
+        kind: 'UP',
+        own: false,
+        times: times(0, 5_000),
+        rows: [
+          {
+            target: front,
+            name: 'Front',
+            own: true,
+            times: times(2_000, 5_000, { startFrom: lane, timeFrom: null }),
+            heads: 3,
+            of: 4,
+            changes: [{ attribute: 'dimmer', name: 'Intensity', how: 'FADE', from: { text: '20%', level: 51 }, to: { text: '80%', level: 204 } }],
+            rows: [
+              {
+                target: { type: 'fixture', key: 'hex-4' },
+                name: 'Hex 4',
+                times: times(2_000, 5_000, { startFrom: lane }),
+                changes: [{ attribute: 'dimmer', name: 'Intensity', how: 'AT_GO', atMs: 0, from: null, to: { text: '50%', level: 128 } }],
+              },
+            ],
+          },
+        ],
+      },
+      { kind: 'DOWN', own: false, times: times(0, 5_000) },
+      {
+        kind: 'COLOUR',
+        own: false,
+        times: times(0, 5_000),
+        rows: [
+          {
+            target: { type: 'fixture', key: 'hex-1' },
+            name: 'Hex 1',
+            times: times(0, 5_000),
+            changes: [
+              {
+                attribute: 'rgbColour',
+                name: 'Colour',
+                how: 'FADE',
+                from: { text: 'Red', colour: '#ff0000' },
+                to: { text: 'Blue', colour: '#0000ff' },
+                paths: [['#ff0000', '#800080', '#0000ff']],
+              },
+            ],
+          },
+        ],
+      },
+      { kind: 'POSITION', own: true, times: times(1_000, 5_000, { startFrom: { target: null } }) },
+      { kind: 'BEAM', own: false, times: times(0, 5_000) },
+      { kind: 'FX_IN', own: false, times: times(0, 5_000) },
+      { kind: 'FX_OUT', own: false, times: times(0, 5_000) },
+    ],
+    scenery: [{ elementUuid: 'tabs', name: 'House tabs', from: { open: 0 }, to: { open: 1 }, timeMs: 4_000 }],
+    dark: [{ heads: ['Spot 1'], families: ['POSITION'], startMs: 8_000, timeMs: 3_000, forEntryId: 103, forLabel: 'Q3' }],
+    ...over,
+  }
+}

@@ -1,6 +1,7 @@
 // Type definitions for cue stacks API
 import type { PreviewScenery, SceneryChange } from './sceneryApi'
 import type { MoveInDarkFamily } from './moveInDarkApi'
+import type { TransitionKind } from './cuesApi'
 
 export type CueType = 'STANDARD' | 'MARKER'
 
@@ -44,6 +45,8 @@ interface CueStackEntryBase {
    * its own ({@link transitionMsOf}).
    */
   transitionDurationMs?: number | null
+  /** With it, when each kind it moves starts and ends: the Fade cell's picture. */
+  transitionSpans?: TransitionSpan[]
   fadeCurve: string
   cueNumber: string | null
   /**
@@ -59,6 +62,13 @@ interface CueStackEntryBase {
    * send it, and a marker's is always empty.
    */
   scenery?: SceneryChange[]
+}
+
+/** When one kind of a cue's changes runs, in ms after the GO. */
+export interface TransitionSpan {
+  kind: TransitionKind
+  startMs: number
+  endMs: number
 }
 
 /** A cue entry: the row places cue `id`. */

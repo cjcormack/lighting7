@@ -470,6 +470,50 @@ describe('CueSheet', () => {
     expect(screen.queryByText('2 cells')).toBeNull()
   })
 
+  describe('a cue with transition lanes', () => {
+    const LANES: CueStack = {
+      ...STACK,
+      cues: [
+        cue(1),
+        cue(2, {
+          fadeDurationMs: 5000,
+          transitionDurationMs: 7000,
+          transitionSpans: [
+            { kind: 'UP', startMs: 0, endMs: 5000 },
+            { kind: 'COLOUR', startMs: 2000, endMs: 7000 },
+          ],
+        }),
+      ],
+    }
+    const picture = (cueId: number) => row(cueId).querySelector<HTMLElement>('[data-fade-picture]')
+
+    it('says its whole length beside the fade, with a bar for each kind', () => {
+      draw({ stack: LANES })
+      expect(fadeCell(1)).toHaveTextContent('1.0s')
+      expect(picture(1)).toBeNull()
+      expect(fadeCell(2)).toHaveTextContent('5.0s · 7.0s in all')
+      expect([...picture(2)!.querySelectorAll('[data-kind]')].map((b) => b.getAttribute('data-kind'))).toEqual(['UP', 'COLOUR'])
+    })
+
+    it.each([false, true])('a press on the picture opens the Transition tab and edits nothing (locked: %s)', (locked) => {
+      draw({ stack: LANES, locked })
+      fireEvent.click(picture(2)!)
+      expect(row(2)).toHaveAttribute('data-state', 'selected')
+      expect(document.querySelector('[data-cue-editor="2"]')).toHaveAttribute('data-tab', 'transition')
+      expect(screen.queryByLabelText('Fade')).toBeNull()
+    })
+
+    it('typing in the cell still sets the fade', async () => {
+      draw({ stack: LANES })
+      fireEvent.click(fadeCell(2))
+      fireEvent.keyDown(window, { key: 'Enter' })
+      const input = await screen.findByLabelText('Fade')
+      fireEvent.change(input, { target: { value: '3' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 3000 } })
+    })
+  })
+
   it('unlocked: Spread on Fade spreads first→last over the selection, in visible order', async () => {
     draw()
     // Rows 3 and 4 are cues 4 and 5 (row 2 is the marker, which a rectangle skips).
@@ -1156,6 +1200,32 @@ describe('CueSheet — the bottom pane', () => {
     cuePaneHeightStore.reset()
     draw()
     fireEvent.click(row(2).firstElementChild as HTMLElement)
+    expect(pane()!.style.height).toBe('260px')
+  })
+
+  it('the full-height button gives it all the sheet can spare, and a second press its height back', () => {
+    cuePaneHeightStore.set(260)
+    draw()
+    fireEvent.click(row(2).firstElementChild as HTMLElement)
+    const full = screen.getByRole('button', { name: 'Full-height cue editor' })
+    fireEvent.click(full)
+    expect(pane()!.style.height).toBe('646px')
+    expect(full).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(full)
+    expect(pane()!.style.height).toBe('260px')
+  })
+
+  it('gives its height back after a reload', () => {
+    cuePaneHeightStore.set(260)
+    const first = draw()
+    fireEvent.click(row(2).firstElementChild as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: 'Full-height cue editor' }))
+    first.unmount()
+    cuePaneHeightStore.reset()
+    draw()
+    fireEvent.click(row(2).firstElementChild as HTMLElement)
+    expect(pane()!.style.height).toBe('646px')
+    fireEvent.click(screen.getByRole('button', { name: 'Full-height cue editor' }))
     expect(pane()!.style.height).toBe('260px')
   })
 

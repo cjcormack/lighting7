@@ -50,6 +50,7 @@ vi.mock('./CueRowStore', () => ({
 }))
 // The Looks and FX tables are pinned in `CueLooksFxTabs.test.tsx`.
 vi.mock('./CueLooksTab', () => ({ CueLooksTab: () => <div data-testid="looks" /> }))
+vi.mock('./CueTransitionTab', () => ({ CueTransitionTab: () => <div data-testid="transition" /> }))
 vi.mock('./CueFxTab', () => ({ CueFxTab: () => <div data-testid="fx" /> }))
 vi.mock('./CueValuesView', () => ({ CueValuesViewProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock('@/components/scenery/CueSceneryEditor', () => ({
@@ -366,11 +367,11 @@ describe('CueEditor', () => {
     expect(screen.getByRole('button', { name: /^cue name:/ })).toBeTruthy()
   })
 
-  it('draws the six tabs with their counts, Values counting what GO lands', () => {
+  it('draws the seven tabs with their counts, Values counting what GO lands', () => {
     current = makeCue({ layers: [{} as never, {} as never], scenery: [{} as never] })
     draw()
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(tabs).toEqual(['Values3', 'Looks2', 'FX0', 'Scenery1', 'Events0', 'Cue'])
+    expect(tabs).toEqual(['Values3', 'Looks2', 'FX0', 'Transition', 'Scenery1', 'Events0', 'Cue'])
   })
 
   it('remembers the tab per window, and a new editor opens on it; an open one keeps its own', () => {
@@ -806,7 +807,7 @@ describe('CueEditor', () => {
     for (const editor of editors) {
       expect(editor.getAttribute('data-cue-editor')).toBe('1')
       expect(editor.querySelector('[data-cue-editor-header]')).not.toBeNull()
-      expect(within(editor as HTMLElement).getAllByRole('tab')).toHaveLength(6)
+      expect(within(editor as HTMLElement).getAllByRole('tab')).toHaveLength(7)
     }
     // Both hosts' Cue tab carries the speed masters.
     for (const editor of editors) {

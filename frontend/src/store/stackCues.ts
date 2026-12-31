@@ -99,7 +99,7 @@ function firstReads(listed: boolean): Tag[] {
 /** What a cue's read says of its place, which an answer about the cue by no entry cannot. */
 const PLACE = ['cueStackId', 'cueStackName', 'entryId', 'sortOrder', 'autoAdvance', 'autoAdvanceDelayMs', 'cueNumber', 'cueNumberAuto', 'trackedScenery'] as const
 
-/** The newest save each cue, and each stack's dark plan, has landed from: an answer read before it is older. */
+/** The newest save each cue, each row of the list, and each stack's dark plan, has landed from: an answer read before it is older. */
 const landed = new Map<string, number>()
 
 /** The newest save each stack's whole list has landed from (`store/showEdits.ts`). */
@@ -138,7 +138,8 @@ export function landStackCues(projectId: number, stackId: number, answer: StackC
   const cueIds = new Set([...answer.rows.map((r) => r.id), ...answer.entries.map((e) => e.cueId), ...answer.rigEntries.map((e) => e.cueId)])
   const stale = new Set([...cueIds].filter((id) => id != null && !newest(`${stackId}|${id}`, revision)))
   const fresh = <E>(entries: readonly E[], cueOf: (entry: E) => number | null | undefined) => entries.filter((e) => !stale.has(cueOf(e) ?? null))
-  const rows = fresh(answer.rows, (r) => r.id)
+  // By row as well: a row below lands without its cue's other reads, so says nothing of how new those are.
+  const rows = [...fresh(answer.rows, (r) => r.id), ...(answer.rowsBelow ?? [])].filter((r) => newest(`${stackId}|row|${r.entryId}`, revision))
   const entries = fresh(answer.entries, (e) => e.cueId)
   const rigEntries = fresh(answer.rigEntries, (e) => e.cueId)
   const dark = newest(`${stackId}|dark`, revision) ? answer.moveInDark : null

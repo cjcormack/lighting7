@@ -174,7 +174,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before a stop without shutdown hooks (the Windows tray *Quit*, an update, a backend killed after 5 s) comes back as it was before |
 | [`FU-TIMELINE-MCP`](#fu-timeline-mcp) | Trigger | AI | an operator asks Claude to make an FX continue across cues |
 | [`FU-TIMELINE-BAND-COLLAPSE`](#fu-timeline-band-collapse) | Trigger | FE | a stack whose Timeline is wider than two screens |
-| [`FU-TIMELINE-INLINE-TIMING`](#fu-timeline-inline-timing) | Trigger | FE | an operator leaves the Timeline for the Table to change a fade |
 | [`FU-TIMELINE-STATE-CROSS-TYPE`](#fu-timeline-state-cross-type) | Trigger | FE | an operator asks to copy a colour from a par to a spot in the Timeline |
 | [`FU-LICENCE-TEXTS`](#fu-licence-texts) | Ready | Dist | — |
 | [`FU-LICENCE-POM-DRIFT`](#fu-licence-pom-drift) | Ready | Dist | — |
@@ -3308,15 +3307,6 @@ its kind; the header menu hides one column at a time (`hiddenColumns`). **Trigge
 Timeline is wider than two screens. **Then**: a band header that folds its kind to one narrow column
 counting what each cue holds of it, per window in `timeline.filters` beside `hiddenColumns`.
 
-### `FU-TIMELINE-INLINE-TIMING`
-
-**Edit Fade and Follow in place on the Timeline** · Trigger · Timeline-rig plan session 5, 2026-11-29
-
-The Timeline's Fade and Follow columns are read-outs; the Table edits them in place. **Trigger**: an
-operator leaves the Timeline for the Table to change a fade. **Then**: the Table's fade and follow
-cells (`CueSheet`'s editors) on the Timeline's two fixed columns, through the cue PATCH they use there,
-not `timeline/edit`.
-
 ### `FU-TIMELINE-STATE-CROSS-TYPE`
 
 **Paste a rig cell's state between fixture types, by family** · Trigger · Timeline-rig plan session 5,
@@ -3487,6 +3477,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-TIMELINE-INLINE-TIMING` — the Timeline draws the Table's own Cue #, Name, Fade and Follow cells, edited in place
+  (`useCueFieldColumns`), found landed in cue-transitions plan session 4.
 - `FU-CUE-RESTART-STALE-TICK` — a fade's tick reads its cues and writes their weights in one step, so a cue taken back on
   or put at full is never left part-lit (cue-transitions plan session 2).
 - `AP-GO-HOLDS-SURFACE` — a GO returns once its cue is on stage, and the screens, the surface's lights and the scenery

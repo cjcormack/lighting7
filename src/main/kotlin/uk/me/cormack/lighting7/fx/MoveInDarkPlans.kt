@@ -101,8 +101,8 @@ internal fun cueContent(
     data: CueApplyData,
     heads: Map<String, HeadIntensity>,
     setting: CueMoveInDarkSettings,
+    cook: CueComposer.FullCook = buildCombinedCueLayerCook(state, cueId, data, firedTimedLayerIds = emptySet(), priority = 0),
 ): MoveInDarkPlanner.CueContent {
-    val cook = buildCombinedCueLayerCook(state, cueId, data, firedTimedLayerIds = emptySet(), priority = 0)
     val fxHeads = HashSet<String>()
     fun addFx(targets: FxTargetsRef?, attribute: String?, family: String) {
         targets ?: return

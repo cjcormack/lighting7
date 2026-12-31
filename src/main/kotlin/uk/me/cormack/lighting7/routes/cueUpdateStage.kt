@@ -19,6 +19,7 @@ import uk.me.cormack.lighting7.fx.TransmitFade
 import uk.me.cormack.lighting7.fx.buildCombinedCueLayerCook
 import uk.me.cormack.lighting7.fx.buildCueApplyData
 import uk.me.cormack.lighting7.fx.comparableFxSettings
+import uk.me.cormack.lighting7.fx.isTimed
 import uk.me.cormack.lighting7.fx.cueFxKey
 import uk.me.cormack.lighting7.fx.settingsSnapshot
 import uk.me.cormack.lighting7.models.DaoCue
@@ -89,7 +90,7 @@ private fun updateStageLocked(state: State, cueId: Int, dryRun: Boolean): Update
     val fresh = holds.cueFxInstances(
         state, cueId,
         layerFx,
-        data.adHocFx.filter { it.delayMs == null && it.intervalMs == null },
+        data.adHocFx.filter { !it.isTimed },
     )
     val master1 = engine.speedMasters.master1Uuid()
     val plan = reconcile(

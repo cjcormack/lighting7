@@ -301,7 +301,7 @@ class MoveInDarkService internal constructor(
             run.darkAtGo = emptySet()
             if (dark.isNotEmpty() || run.places.isNotEmpty()) {
                 val heads = heads()
-                val rows = effectiveRows(cueLayer.assignmentsOf(cueId))
+                val rows = MoveInDarkPlanner.effectiveRows(cueLayer.assignmentsOf(cueId))
                 val lit = litHeads(rows, heads)
                 for (key in run.places.keys.filter { key -> key in lit && rows.none { it.points(key) } }) {
                     run.places.remove(key)
@@ -634,7 +634,7 @@ class MoveInDarkService internal constructor(
         dark: Set<String>,
         until: Long,
         heads: Map<String, HeadIntensity>,
-        /** The cue's rows ([effectiveRows]), and the heads it lights. */
+        /** The cue's rows ([MoveInDarkPlanner.effectiveRows]), and the heads it lights. */
         rows: List<CueAssignmentResolver.Assignment>,
         lit: Set<String>,
     ) {
@@ -645,8 +645,7 @@ class MoveInDarkService internal constructor(
             val head = heads[key] ?: continue
             // Handing over for this entry: its rows are the cue's own.
             if (settings == null && existing?.handOverUntil != null && existing.move.targetEntryId == entryId) continue
-            val moving = if (settings == null || cueSetting.keepsLive(key, head.parentKey)) emptyList()
-            else byHead[key].orEmpty().filter { MoveInDarkPlanner.moves(it, head, settings) }
+            val moving = MoveInDarkPlanner.catchUpRows(head, byHead[key].orEmpty(), settings, cueSetting)
             // Set for this entry with what it now publishes: the plain hand-over. An edit not yet
             // re-planned leaves it holding old rows, which the cue's own replace at once.
             if (existing?.state == HeadState.SET && existing.move.targetEntryId == entryId && sameValues(existing.move.rows, moving)) continue
@@ -726,7 +725,7 @@ class MoveInDarkService internal constructor(
         val held = run.publishedByHead.filter { (key, rows) -> rows.any { it.points(key) } }.keys
         // A GO during a fade has already put the live cue's rows in the stack's hold.
         val live = run.liveCueId?.let { id -> cueLayer.assignmentsOf(id).ifEmpty { cueLayer.stageHoldRows(run.stackId) } }.orEmpty()
-        val pointed = effectiveRows(live).filter { it.isPosition() }
+        val pointed = MoveInDarkPlanner.effectiveRows(live).filter { it.isPosition() }
         for ((key, rows) in pointed.groupBy { it.targetKey }) {
             // A head with no level channel never reads dark, so nothing would let its place go.
             if (heads[key]?.levels.isNullOrEmpty() || key in held || rows.none { it.points(key) }) continue
@@ -927,13 +926,6 @@ class MoveInDarkService internal constructor(
         /** Whether [a] and [b] set the same values on the same keys, whoever's rows they are. */
         private fun sameValues(a: List<CueAssignmentResolver.Assignment>, b: List<CueAssignmentResolver.Assignment>): Boolean =
             a.associate { (it.targetKey to it.attribute) to it.value } == b.associate { (it.targetKey to it.attribute) to it.value }
-
-        /**
-         * A cue's published rows with one per (head, attribute): a direct row over the group row it
-         * beats ([CueAssignmentResolver]'s specificity).
-         */
-        private fun effectiveRows(rows: List<CueAssignmentResolver.Assignment>): List<CueAssignmentResolver.Assignment> =
-            rows.groupBy { it.targetKey to it.attribute }.values.map { same -> same.firstOrNull { !it.targetIsGroup } ?: same.first() }
 
         /** A row of its own: the target's group origin stays behind, or specificity would drop it beside the contributor's own direct rows (one cueId). */
         private fun CueAssignmentResolver.Assignment.asContributorRow(id: Int, priority: Int) = copy(

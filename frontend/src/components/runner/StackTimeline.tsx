@@ -207,6 +207,9 @@ const UNCHANGED_CLASS = 'opacity-30'
 /** The *Dark* column (move-in-dark plan D11): after the kinds, read-only. */
 const DARK_COLUMN = '__dark'
 const DARK_COLUMN_PX = 128
+/** The place a Fade cell's picture asks for the pane from, as [DARK_COLUMN] is a Dark cell's. */
+const TRANSITION_PLACE = '__transition'
+const isPressPlace = (key: string): boolean => key.endsWith(`|${DARK_COLUMN}`) || key.endsWith(`|${TRANSITION_PLACE}`)
 /** A move's span: Move in dark's indigo, hatched, in the run-bar idiom. */
 const DARK_SPAN_CLASS =
   'border border-dashed border-indigo-400/60 bg-[repeating-linear-gradient(135deg,rgb(129_140_248/0.3)_0_3px,transparent_3px_7px)]'
@@ -664,11 +667,13 @@ export function StackTimeline({
     waiting,
   ])
 
+  const openTransitionRef = useRef<(entryId: number) => void>(() => {})
   /** Cue #, Name, Fade and Follow: the Table's cells, edited as the Table edits them. */
   const { columns: fields, dialog: numberDialog } = useCueFieldColumns<TimelineRow>({
     stack,
     projectId,
     nameWidth: `${NAME_COLUMN_PX}px`,
+    onOpenTransition: useCallback((row: TimelineRow) => openTransitionRef.current(row.entry.entryId), []),
   })
   const fixedPx = [fields.cueNumber, fields.name, fields.fade, fields.follow].reduce((n, c) => n + trackFloor(c.width), 0)
 
@@ -1142,19 +1147,21 @@ export function StackTimeline({
     setTabRequest((prev) => (prev?.key === cellKey ? prev : { key: cellKey, tab: PANE_TAB[cellKind], seq: (prev?.seq ?? 0) + 1 }))
   }, [cellKey, cellKind])
 
-  openDarkRef.current = (entryId) => {
+  const openPaneAt = (entryId: number, place: string, request: { tab: CueEditorTab; section?: 'moveInDark' }) => {
     const rowId = entryRowId(entryId)
     cuePaneOpenStore.set(true)
     setRows([rowId])
     scrollTo(rowId)
-    setTabRequest((prev) => ({ key: `${rowId}|${DARK_COLUMN}`, tab: 'cue', section: 'moveInDark', seq: (prev?.seq ?? 0) + 1 }))
+    setTabRequest((prev) => ({ key: `${rowId}|${place}`, ...request, seq: (prev?.seq ?? 0) + 1 }))
   }
+  openDarkRef.current = (entryId) => openPaneAt(entryId, DARK_COLUMN, { tab: 'cue', section: 'moveInDark' })
+  openTransitionRef.current = (entryId) => openPaneAt(entryId, TRANSITION_PLACE, { tab: 'transition' })
 
   const paneRowId = paneOpen && paneContent.kind === 'cue' ? paneContent.rowId : null
-  // A Dark tap's tab request is for the row it opened; once the pane leaves that row it lapses.
+  // A Dark or a picture press's tab request is for the row it opened; once the pane leaves that row it lapses.
   useEffect(() => {
     setTabRequest((request) =>
-      request != null && request.key.endsWith(`|${DARK_COLUMN}`) && request.key !== `${paneRowId}|${DARK_COLUMN}` ? null : request,
+      request != null && isPressPlace(request.key) && !request.key.startsWith(`${paneRowId}|`) ? null : request,
     )
   }, [paneRowId])
   const keepPaneRowInView = useCallback(() => {
@@ -1626,7 +1633,7 @@ export function StackTimeline({
           tabRequest={
             tabRequest != null &&
             paneContent.kind === 'cue' &&
-            (singleCell?.rowId === paneContent.rowId || tabRequest.key === `${paneContent.rowId}|${DARK_COLUMN}`)
+            (singleCell?.rowId === paneContent.rowId || (isPressPlace(tabRequest.key) && tabRequest.key.startsWith(`${paneContent.rowId}|`)))
               ? tabRequest
               : null
           }

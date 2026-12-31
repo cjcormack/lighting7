@@ -539,10 +539,7 @@ class SceneryService(private val state: State) {
             val stackNames = stacks.filter { it.stackId > 0 }
                 .mapNotNull { s -> DaoCueStack.findById(s.stackId)?.let { s.stackId to it.name } }.toMap()
             val lookIds = (stacks.flatMap { it.layeredLookIds } + padLooks + programmerLooks).toSet()
-            val lookScenery = if (lookIds.isEmpty()) emptyMap() else
-                DaoLookSceneryRow.find { DaoLookScenery.look inList lookIds }
-                    .sortedWith(compareBy({ it.sortOrder }, { it.id.value }))
-                    .groupBy({ it.look.id.value }) { SceneryResolver.Change(it.element.id.value, decodeSceneryState(it.stateJson)) }
+            val lookScenery = lookSceneryOf(lookIds)
             val lookNames = if (lookScenery.isEmpty()) emptyMap() else
                 DaoLook.find { DaoLooks.id inList lookScenery.keys }.associate { it.id.value to it.name }
             Input(
@@ -606,6 +603,37 @@ class SceneryService(private val state: State) {
             layeredLookIds = layeredLookIds(cue),
         )
     }
+
+    /** One element a GO moves, and how long it takes. */
+    data class Move(val element: SceneryResolver.Element, val from: ElementStates, val to: ElementStates, val durationMs: Long)
+
+    /**
+     * What a GO to [toEntryId] of [stack] moves with the stack at [fromEntryId], or not live with null,
+     * and nothing else live. By name; must run inside a transaction.
+     */
+    internal fun movesOf(stack: DaoCueStack, fromEntryId: Int?, toEntryId: Int): List<Move> {
+        val cueByEntry = entriesOf(stack).associate { it.id.value to it.cueId }
+        fun at(entryId: Int?) = entryId?.let { id -> cueByEntry[id]?.let { liveStack(stack, id, it, goSeq = 0, detachedAt = null) } }
+        val to = at(toEntryId) ?: return emptyList()
+        val from = at(fromEntryId)
+        val stacks = listOfNotNull(from, to)
+        val looks = lookSceneryOf(stacks.flatMap { it.layeredLookIds }.toSet())
+        val named = (stacks.flatMap { s -> s.set.map { it.elementId } + s.cues.flatMap { c -> c.changes.map { it.elementId } } } +
+            looks.values.flatten().map { it.elementId }).toSet()
+        if (named.isEmpty()) return emptyList()
+        val elements = RigScope.of(stack.project).stageElements().filter { it.id.value in named }.map { it.toSceneryElement() }
+        val before = SceneryResolver.resolve(elements, listOfNotNull(from), looks, emptyList())
+        return SceneryResolver.resolve(elements, listOf(to), looks, emptyList()).values.mapNotNull { r ->
+            val was = before.getValue(r.element.id).state
+            if (was == r.state) null else Move(r.element, was, r.state, durationFor(r, was, gos = mapOf(to.stackId to to.cues.last().cueId)))
+        }.sortedBy { it.element.name.lowercase() }
+    }
+
+    /** Must run inside a transaction. */
+    private fun lookSceneryOf(lookIds: Set<Int>): Map<Int, List<SceneryResolver.Change>> = if (lookIds.isEmpty()) emptyMap() else
+        DaoLookSceneryRow.find { DaoLookScenery.look inList lookIds }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id.value }))
+            .groupBy({ it.look.id.value }) { SceneryResolver.Change(it.element.id.value, decodeSceneryState(it.stateJson)) }
 
     private fun cueSceneryRows(cues: List<DaoCue>): Map<Int, List<DaoCueSceneryRow>> =
         DaoCueSceneryRow.find { DaoCueScenery.cue inList cues.map { it.id }.distinct() }

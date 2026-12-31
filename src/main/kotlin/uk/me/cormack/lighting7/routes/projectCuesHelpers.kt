@@ -433,7 +433,7 @@ private fun uk.me.cormack.lighting7.show.Fixtures.hasHead(key: String): Boolean 
     runCatching { untypedGroupableFixture(key) }.isSuccess
 
 /** Whether [target] names a group, a fixture or an element of the running rig. */
-private fun uk.me.cormack.lighting7.show.Fixtures.hasTarget(target: CueTargetDto): Boolean = when (val ref = target.target) {
+internal fun uk.me.cormack.lighting7.show.Fixtures.hasTarget(target: CueTargetDto): Boolean = when (val ref = target.target) {
     is TargetRef.Fixture -> hasHead(ref.key)
     is TargetRef.Group -> runCatching { untypedGroup(ref.key) }.isSuccess
 }

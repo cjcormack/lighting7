@@ -274,6 +274,7 @@ export function CueSheet({
     stack,
     projectId,
     nameWidth: 'minmax(200px, 1fr)',
+    onOpenTransition: useCallback((row: CueSheetRow) => openPaneRef.current(row, 'transition'), []),
   })
 
   const columns = useMemo<SheetColumn<CueSheetRow, CueColumnKey>[]>(

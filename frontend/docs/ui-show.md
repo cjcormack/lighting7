@@ -941,7 +941,7 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   (`InlineEditField`'s `commitOnUnmount`), as the old properties pane's autosave did. While the
   desk marks the cue edited since GO it draws the *Edited since GO* chip and *Update stage…* (§The
   cue editor); *Show on stage* points this window's Stage view at the cue (§The cue editor).
-- **The tabs are *Values n · Looks n · FX n · Scenery n · Events n · Cue*.** Values counts the
+- **The tabs are *Values n · Looks n · FX n · Transition · Scenery n · Events n · Cue*.** Values counts the
   values a GO lands (`/cooked`'s rows). The tab is the window's, `sessionStorage cueEditor.tab`
   (`cueEditorTab.ts`): an open editor keeps its own, a new one opens on the window's last choice, and
   a host may ask for a tab (`tabRequest`, the sheet's Layers and FX read-outs).
@@ -952,6 +952,17 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   choice in its *Add event*: `ui-stage-views.md`), and **Cue** the
   notes, the speed masters, script hooks (`CueTriggerEditor`) and the busk-page append
   (`editor/CueTab.tsx`).
+- **Transition reads what a GO to the cue does and when** (`editor/CueTransitionTab.tsx`; cue-transitions plan D9). Time runs
+  across and lanes down: a row per kind that changes or has a lane, its groups and fixtures under it, then scenery and Move in dark,
+  which keep times of their own. All of it is the desk's (`useCueTransitionQuery`, `GET …/transition`), never composed here;
+  `lib/transition/` turns times to places (`transition.ts`) and the read to rows (`rows.ts`), and curves are `easing.ts`'s.
+  A bar is solid where a lane of exactly that sets it, dashed where it takes a wider lane's or the cue's, as a stored FX lane does until FX lanes play; a press on a lane says
+  its times and where each comes from. *From* is the cue above, or another of the stack, held in this
+  editor and never stored. The playhead (a `slider`: press, drag, ← →, ⇧ for a second) reads every lane at its time and leaves
+  Space to the GO. It follows the desk's GO (`serverFade`) while that GO is to this entry and takes as long as the transition
+  drawn: the frames do not say which cue it went from. It stops at the end, or where another GO or a stop cut it short.
+  Colours are the `--transition-*` tokens, light and dark. A cue open from no stack lists its stored lanes, with no *from*. The lock changes nothing, since the tab
+  writes nothing.
 - **Speed masters** (`editor/CueSpeedMasters.tsx`, venue-visit plan S16, D20) are the masters the cue
   sets on every GO into it and every press of it — never a reload — each a row of master · BPM · ×
   under *+ Master*, which adds the lowest master the cue does not set at its stored tempo, a follower
@@ -1074,7 +1085,8 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   Table's rows, row drag, lock, arming click and `CueEditorPane`: the sticky row head (grip, pip and the live row's fade bar),
   then the Table's Cue #, Name, Fade and Follow cells, Cue # and Name pinned beside the head (`SheetColumn.pinned`) so a row stays named once the grid scrolls sideways (`useCueFieldColumns`,
   `cueFieldColumns.tsx`, one definition for both views: the same editors, writes, Clear, Spread on Fade,
-  and a renumber over several Cue # cells, with *Renumber* on the bar too), then 84 px columns (92
+  and a renumber over several Cue # cells, with *Renumber* on the bar too; a cue with transition lanes says *5.0s · 7.0s in all* in
+  Fade beside `FadePicture`, a bar per kind from the row's `transitionSpans`, whose press opens the Transition tab, locked or not), then 84 px columns (92
   for FX and scenery) under the kit's header bands; a palette's cells and header carry its
   colour where it has one (`paletteRowsSwatch` over a generic palette's rows, the busk pad's rule). Markers are divider rows whose cells a run
   and a tracked line pass through. A cell selects through its `onBeginEdit`; editing is the next
